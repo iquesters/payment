@@ -13,10 +13,15 @@ class PaymentSeeder extends BaseSeeder
     /** Sees Payments and Payment settings (data limited to the organisations they administer). */
     public const MANAGE_PERMISSION = 'manage-payments';
 
-    /** Super-admins and organisation admins ("admin"). */
-    public const MODULE_ROLES = ['super-admin', 'admin'];
+    /** Sees My payments (their own orders: donations, passes, memberships). */
+    public const USE_PERMISSION = 'view-own-payments';
+
+    /** Admins manage; everyone signed in (user, member) sees My payments. */
+    public const MODULE_ROLES = ['super-admin', 'admin', 'user', 'member'];
 
     public const PAYMENT_TABLE = 'payment-table';
+
+    public const MINE_TABLE = 'payment-mine-table';
 
     public const ROW_COMPONENT = 'payment.summary';
 
@@ -27,6 +32,37 @@ class PaymentSeeder extends BaseSeeder
     protected array $metas = [
         'module_icon' => 'fas fa-indian-rupee-sign',
         'module_sidebar_menu' => [
+            [
+                'key' => 'my-payments',
+                'icon' => 'fas fa-receipt',
+                'label' => 'My payments',
+                'permission' => self::USE_PERMISSION,
+                // The person's own orders (donations, passes, memberships), newest first.
+                'table_schema' => [
+                    'slug' => self::MINE_TABLE,
+                    'name' => 'My payments',
+                    'description' => 'What you have paid or given, and what is still to pay',
+                    'schema' => [
+                        'entity' => 'orders',
+                        'data_url' => '/payment/mine/data',
+                        'record' => [
+                            ['html' => '/payment/mine/{uid}/summary', 'title' => 'Payment'],
+                        ],
+                        'dt-options' => [
+                            'columns' => [
+                                ['data' => 'date', 'title' => 'Date', 'visible' => true],
+                                ['data' => 'what', 'title' => 'What', 'visible' => true, 'link' => true],
+                                ['data' => 'organisation', 'title' => 'Organisation', 'visible' => true],
+                                ['data' => 'amount', 'title' => 'Amount', 'visible' => true],
+                                ['data' => 'status_label', 'title' => 'Status', 'visible' => true],
+                                ['data' => 'kind', 'title' => 'Type', 'visible' => true],
+                                ['data' => 'reference', 'title' => 'Order', 'visible' => true],
+                            ],
+                            'options' => ['pageLength' => 25, 'order' => [], 'responsive' => true],
+                        ],
+                    ],
+                ],
+            ],
             [
                 'key' => 'payments',
                 'icon' => 'fas fa-money-check',
@@ -77,12 +113,16 @@ class PaymentSeeder extends BaseSeeder
 
     protected array $permissions = [
         self::MANAGE_PERMISSION,
+        self::USE_PERMISSION,
     ];
 
     protected function seedCustom(): void
     {
         $roles = collect(self::MODULE_ROLES)->mapWithKeys(fn (string $name) => [$name => Role::findOrCreate($name, 'web')]);
-        $roles['admin']->givePermissionTo(self::MANAGE_PERMISSION);
+        $roles['admin']->givePermissionTo([self::MANAGE_PERMISSION, self::USE_PERMISSION]);
+        $roles['super-admin']->givePermissionTo(self::USE_PERMISSION);
+        $roles['user']->givePermissionTo(self::USE_PERMISSION);
+        $roles['member']->givePermissionTo(self::USE_PERMISSION);
         Module::where('name', $this->moduleName)->first()?->assignRoles($roles->pluck('id')->all());
 
         // The module's form schemas (rebuilt on every seed).

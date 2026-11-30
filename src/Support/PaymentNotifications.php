@@ -35,7 +35,7 @@ class PaymentNotifications
             'for' => 'What it pays for (e.g. the event)',
             'pay_url' => 'Pay page link',
         ];
-        $sample = ['name' => 'Rahul Sen', 'organisation' => 'TTV Alumni Association', 'reference' => 'ORD-0001', 'amount' => '₹1,900', 'for' => '4th Annual Alumni Meet', 'pay_url' => url('/pay/01ABCDEFGHJKMNPQRSTVWXYZ00')];
+        $sample = ['name' => 'Rahul Sen', 'organisation' => 'Riverside Alumni Association', 'reference' => 'ORD-0001', 'amount' => '₹1,900', 'for' => 'Annual Alumni Meet', 'pay_url' => url('/pay/01ABCDEFGHJKMNPQRSTVWXYZ00')];
         $types = app(self::TYPES);
 
         $types->register('payment.under_review', [
@@ -60,6 +60,37 @@ class PaymentNotifications
                 'body' => "Dear {{name}},\n\nYour payment of **{{amount}}** for **{{reference}}** ({{for}}) is confirmed. Thank you!\n\n[See your order]({{pay_url}})\n\n{{organisation}}",
             ]],
         ]);
+        $types->register('payment.donation_due', [
+            'label' => 'Donation: please pay',
+            'description' => 'Someone chose to donate (Donate on the organisation page), or changed the amount: the amount and the pay link.',
+            'module' => 'payment',
+            'variables' => $variables + ['changed' => 'Says the donation was changed (empty the first time)'],
+            'sample' => ['for' => 'Donation to Riverside Alumni Association', 'amount' => '₹1,000', 'changed' => ''] + $sample,
+            'defaults' => ['email' => [
+                'subject' => 'Your donation to {{organisation}}: please pay {{amount}}',
+                'body' => "Dear {{name}},\n\nThank you for choosing to support **{{organisation}}**! {{changed}}Your donation of **{{amount}}** (reference **{{reference}}**) is waiting for payment.\n\n[Pay now]({{pay_url}})\n\nPay by UPI on that page, then send the transaction ID (UTR); we email you once the organisers confirm it.\n\n{{organisation}}",
+            ]],
+        ]);
+        $types->register('payment.donation_received', [
+            'label' => 'Donation received',
+            'description' => 'The organisers verified a donation (Donate on the organisation page): thank the donor. Sent instead of "Payment confirmed" for donations.',
+            'module' => 'payment',
+            'variables' => $variables,
+            'sample' => ['for' => 'Donation to Riverside Alumni Association', 'amount' => '₹1,000'] + $sample,
+            'defaults' => ['email' => [
+                'subject' => 'Thank you for your donation to {{organisation}}',
+                'body' => "Dear {{name}},
+
+Your donation of **{{amount}}** to **{{organisation}}** has been received. Thank you for your support!
+
+Reference: **{{reference}}**. Please keep this email for your records.
+
+[See your donation]({{pay_url}})
+
+With gratitude,
+{{organisation}}",
+            ]],
+        ]);
         $types->register('payment.rejected', [
             'label' => 'Payment not accepted',
             'description' => 'The organisers rejected the payment details; the payer can send them again.',
@@ -76,11 +107,29 @@ class PaymentNotifications
     /** Send one of the payment messages to the order's buyer. */
     public static function send(string $type, Payment $payment): void
     {
-        if (! self::available()) {
-            return;
-        }
         $order = $payment->order()->with('organisation')->first();
         if (! $order) {
+            return;
+        }
+        // A donation (Donate on the organisation's page), confirmed: a thank-you instead of "Payment confirmed".
+        if ($type === 'payment.verified' && $order->source === Donations::SOURCE) {
+            $type = 'payment.donation_received';
+        }
+        self::toBuyer($type, $order, ['reason' => (string) ($payment->reason ?? '')], $payment);
+    }
+
+    /** A donation was made (or its amount changed) and waits for payment: the amount and the pay link. */
+    public static function donationMade(\Iquesters\Commerce\Models\Order $order, bool $changed = false): void
+    {
+        self::toBuyer('payment.donation_due', $order->loadMissing('organisation'), [
+            'changed' => $changed ? 'Your donation is now updated. ' : '',
+        ], $order);
+    }
+
+    /** One of these messages to the order's buyer. */
+    private static function toBuyer(string $type, $order, array $extra, $subject): void
+    {
+        if (! self::available()) {
             return;
         }
         $money = ($order->currency === 'INR' ? '₹' : $order->currency.' ').number_format((float) $order->total, 2);
@@ -97,7 +146,6 @@ class PaymentNotifications
             'amount' => $money,
             'for' => (string) ($order->notes ?? ''),
             'pay_url' => Route::has('payment.pay') ? route('payment.pay', $order->uid) : '',
-            'reason' => (string) ($payment->reason ?? ''),
-        ], $payment);
+        ] + $extra, $subject);
     }
 }
