@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] – 2026-11-30
+
+### Added
+- **The pay page reminds payers to check Spam / Junk** for the order's emails (payment received, payment confirmed).
+
+### Added (each organisation chooses what payers send)
+- **Payment settings → What payers send after paying**: *Transaction ID (UTR)* — Required / Optional / Don't ask — and *Screenshot of the payment* — Required / Optional. The pay page's details form (`payment-proof-{organisation}`, rebuilt on save and when the pay page opens), its wording and the checks follow them. Not set: the module settings `require_utr` / `require_proof_file`, as before. `ProofFields`.
+
+### Fixed
+- **The UPI QR code no longer depends on an outside CDN**: it loads user-interface's local copy; if it still can't be drawn, the box says so (the UPI ID and *Open in a UPI app* still work).
+
+### Added (check the order, then pay)
+- **The pay page shows the order to check first**, with *Once you continue to payment, this order can't be changed* and the module's **Change** button (`OrderChangeLinks`, e.g. the event's *Change registration*); **Continue to payment** (form `payment-start`, `POST /pay/{uid}/start`) fixes the order, then the UPI QR and the details form show.
+- Sending payment details also fixes the order (pages opened before this release). Requires commerce `^2.1`.
+
 ### Changed
 - The payment settings page says *orders (event registrations, memberships)* instead of *event tickets*, so it fits apps that call them passes.
 

@@ -12,6 +12,9 @@ class PaymentForms
 {
     public const PROOF = 'payment-proof';
 
+    /** "Continue to payment": from then on the order can't change ({uid} = the order). */
+    public const START = 'payment-start';
+
     public const DECISION = 'payment-decision';
 
     public const MARK_PAID = 'payment-mark-paid';
@@ -21,14 +24,42 @@ class PaymentForms
     public static function syncAll(): void
     {
         self::upsert(self::PROOF, 'Payment details', self::proof());
+        self::upsert(self::START, 'Continue to payment', self::start());
         self::upsert(self::DECISION, 'Verify a payment', self::decision());
         self::upsert(self::MARK_PAID, 'Record a payment', self::markPaid());
         self::upsert(self::SETTINGS, 'Payment settings', self::settings());
     }
 
-    /** The payer, after paying by UPI: the UTR and the screenshot (form on the pay page, {uid} = the order). */
-    public static function proof(): array
+    /** An organisation's payment-details form (its choices: UTR required / optional / not asked; screenshot required / optional). */
+    public static function proofSlug(?string $organisationUid): string
     {
+        return $organisationUid ? self::PROOF.'-'.strtolower($organisationUid) : self::PROOF;
+    }
+
+    /** Make (or bring up to date) an organisation's payment-details form. */
+    public static function syncProof(\Iquesters\Organisation\Models\Organisation $organisation): string
+    {
+        $slug = self::proofSlug($organisation->uid);
+        self::upsert($slug, 'Payment details: '.$organisation->name, self::proof(ProofFields::for((int) $organisation->id)));
+
+        return $slug;
+    }
+
+    /** @return array<int, array{value: string, label: string}> */
+    private static function choices(array $map): array
+    {
+        return array_map(fn ($v, $l) => ['value' => $v, 'label' => $l], array_keys($map), $map);
+    }
+
+    /** The payer, after paying by UPI: the UTR and the screenshot (form on the pay page, {uid} = the order), as the organisation asks. */
+    public static function proof(?array $fields = null): array
+    {
+        $fields ??= ['utr' => ProofFields::REQUIRED, 'proof' => ProofFields::REQUIRED];
+        $utr = ['id' => 'utr', 'label' => 'UPI transaction ID (UTR)', 'type' => 'text', 'required' => $fields['utr'] === ProofFields::REQUIRED, 'maxLength' => 32, 'placeholder' => 'e.g. 412345678901',
+            'helperText' => 'The 12-digit number in your UPI app\'s payment details (also called UTR or UPI Ref No.).'];
+        $screenshot = ['id' => 'proof', 'label' => 'Screenshot of the payment', 'type' => 'file', 'required' => $fields['proof'] === ProofFields::REQUIRED, 'accept' => 'image/png,image/jpeg,image/webp,application/pdf',
+            'helperText' => 'JPG, PNG, WEBP or PDF.'];
+
         return [
             'endpoint' => '/pay/{uid}',
             'method' => 'POST',
@@ -40,12 +71,26 @@ class PaymentForms
             'defaultFieldSize' => 12,
             'modes' => ['edit' => ['allowCancel' => false, 'allowDelete' => false]],
             'fields' => [
-                ['id' => 'utr', 'label' => 'UPI transaction ID (UTR)', 'type' => 'text', 'required' => true, 'maxLength' => 32, 'placeholder' => 'e.g. 412345678901',
-                    'helperText' => 'The 12-digit number in your UPI app\'s payment details (also called UTR or UPI Ref No.).'],
-                ['id' => 'proof', 'label' => 'Screenshot of the payment', 'type' => 'file', 'required' => true, 'accept' => 'image/png,image/jpeg,image/webp,application/pdf',
-                    'helperText' => 'JPG, PNG, WEBP or PDF.'],
+                // "Don't ask": no UTR field at all.
+                ...($fields['utr'] === ProofFields::HIDDEN ? [] : [$utr]),
+                $screenshot,
                 ['id' => 'paid_on', 'label' => 'Paid on', 'type' => 'date'],
             ],
+        ];
+    }
+
+    /** The payer has checked the order: on to paying (the order is then fixed). */
+    public static function start(): array
+    {
+        return [
+            'endpoint' => '/pay/{uid}/start',
+            'method' => 'POST',
+            'submitButtonLabel' => 'Continue to payment',
+            'submittingLabel' => 'Opening payment',
+            'disableSnackbar' => true,
+            'allowCancel' => false,
+            'modes' => ['edit' => ['allowCancel' => false, 'allowDelete' => false]],
+            'fields' => [],
         ];
     }
 
@@ -104,6 +149,9 @@ class PaymentForms
                 ['id' => 'upi_id', 'label' => 'UPI ID', 'type' => 'text', 'maxLength' => 256, 'placeholder' => 'e.g. name@okaxis or 9876543210@ybl'],
                 ['id' => 'payee_name', 'label' => 'Payee name (as in the UPI app)', 'type' => 'text', 'maxLength' => 100],
                 ['id' => 'instructions', 'label' => 'Instructions shown with the QR', 'type' => 'textarea', 'rows' => 2, 'maxLength' => 1000],
+                ['id' => 'proof_section', 'type' => 'section', 'label' => 'What payers send after paying', 'description' => 'On the pay page, after the QR. The transaction ID helps you find the payment in your bank statement.'],
+                ['id' => 'utr_field', 'label' => 'Transaction ID (UTR)', 'type' => 'radio', 'required' => true, 'default' => ProofFields::REQUIRED, 'options' => self::choices(ProofFields::UTR_CHOICES)],
+                ['id' => 'proof_field', 'label' => 'Screenshot of the payment', 'type' => 'radio', 'required' => true, 'default' => ProofFields::REQUIRED, 'options' => self::choices(ProofFields::PROOF_CHOICES)],
                 ['id' => 'desk', 'type' => 'section', 'label' => 'At the desk', 'description' => 'Admins record these payments themselves (Payments → Record a payment).'],
                 ['id' => 'cash_enabled', 'label' => 'Take cash', 'type' => 'checkbox'],
                 ['id' => 'policy', 'type' => 'section', 'label' => 'Refund policy', 'description' => 'Shown on the pay page.'],

@@ -11,6 +11,7 @@ Route::middleware(['web', 'auth'])->group(function () use ($ulid) {
     // The buyer: the pay page of an order (UPI QR) and the proof it posts (form payment-proof).
     Route::get('pay/{uid}', [PayController::class, 'show'])->where('uid', $ulid)->name('payment.pay');
     Route::post('pay/{uid}', [PayController::class, 'store'])->where('uid', $ulid)->name('payment.pay.store');
+    Route::post('pay/{uid}/start', [PayController::class, 'start'])->where('uid', $ulid)->name('payment.pay.start');
 
     // The screenshot: the buyer and the admins of the order (checked in the controller).
     Route::get('payment/payments/{uid}/proof', [PaymentAdminController::class, 'proof'])->where('uid', $ulid)->name('payment.payments.proof');
