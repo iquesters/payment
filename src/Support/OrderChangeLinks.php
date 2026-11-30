@@ -24,7 +24,8 @@ class OrderChangeLinks
     /** @return array{url: string, label: string}|null */
     public static function for(Order $order): ?array
     {
-        [$resolver, $label] = self::$resolvers[(string) $order->ref_type] ?? [null, null];
+        // By what the order is for (ref_type); orders made before that was set: by their source (e.g. "membership").
+        [$resolver, $label] = self::$resolvers[(string) ($order->ref_type ?: $order->source)] ?? [null, null];
         $url = $resolver ? $resolver($order) : null;
 
         return $url ? ['url' => $url, 'label' => $label] : null;

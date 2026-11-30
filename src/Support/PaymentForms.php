@@ -45,6 +45,71 @@ class PaymentForms
         return $slug;
     }
 
+    /** An organisation's donation form: payment-donation-{organisation uid}. */
+    public static function donationSlug(\Iquesters\Organisation\Models\Organisation $organisation): string
+    {
+        return 'payment-donation-'.strtolower($organisation->uid);
+    }
+
+    /** Make (or bring up to date) an organisation's donation form, from its donation product. */
+    public static function syncDonation(\Iquesters\Organisation\Models\Organisation $organisation, \Iquesters\Commerce\Models\Product $product): string
+    {
+        $slug = self::donationSlug($organisation);
+        self::upsert($slug, 'Donate: '.$organisation->name, self::donation($organisation, $product));
+
+        return $slug;
+    }
+
+    /**
+     * Giving to an organisation ({uid} = the organisation): the amount (the product's
+     * suggested amounts as buttons, or "Other amount"), then who gives: name, the
+     * account's email (verified), mobile, optional gender and address.
+     */
+    public static function donation(\Iquesters\Organisation\Models\Organisation $organisation, \Iquesters\Commerce\Models\Product $product): array
+    {
+        $limits = $product->amountLimits();
+        $amount = ['id' => 'amount', 'type' => 'number', 'min' => $limits['min'], 'step' => '1', 'helperText' => $product->amountLimitsText().'.']
+            + ($limits['max'] !== null ? ['max' => $limits['max']] : []);
+        $fields = [
+            ['id' => 'gift', 'type' => 'section', 'label' => 'Support '.$organisation->name,
+                'description' => $product->donationMessage() ?? 'Every gift helps '.$organisation->name.'. Thank you for giving.'],
+        ];
+        if ($suggested = $product->suggestedAmounts()) {
+            $highlight = $product->highlightedAmount();
+            $options = array_map(fn (float $a) => ['value' => Donations::key($a), 'label' => $product->formatAmount($a)]
+                + ($a === $highlight ? ['highlight' => true, 'badge' => 'Suggested'] : []), $suggested);
+            $options[] = ['value' => 'other', 'label' => 'Other amount'];
+            $fields[] = ['id' => 'donation_choice', 'label' => 'Choose an amount', 'type' => 'radio', 'display' => 'buttons', 'required' => true, 'options' => $options];
+            $fields[] = $amount + ['label' => 'Your amount', 'placeholder' => 'Enter the amount', 'required' => true, 'showWhen' => ['field' => 'donation_choice', 'equals' => 'other']];
+        } else {
+            $fields[] = $amount + ['label' => 'Amount, ₹', 'placeholder' => 'Enter the amount', 'required' => true];
+        }
+
+        return [
+            'endpoint' => '/donate/{uid}',
+            'method' => 'POST',
+            'submitButtonLabel' => 'Continue to pay',
+            'submittingLabel' => 'Saving',
+            'allowCancel' => false,
+            'modes' => ['edit' => ['allowCancel' => false, 'allowDelete' => false]],
+            'disableSnackbar' => true,
+            // Two short fields per row from tablets up (name · email, code · mobile); one column on phones.
+            'defaultFieldSize' => 'auto',
+            'fields' => [
+                ...$fields,
+                ['id' => 'donor', 'type' => 'section', 'label' => 'Your details', 'description' => 'For the organisers\' records; we email you when your donation is received.'],
+                ['id' => 'name', 'label' => 'Full name', 'type' => 'text', 'required' => true, 'maxLength' => 255],
+                ['id' => 'email', 'label' => 'Email', 'type' => 'email', 'readonly' => true, 'helperText' => 'Your account\'s email: the confirmation goes here.'],
+                ['id' => 'phone_code', 'label' => 'Country code', 'type' => 'select', 'default' => '+91', 'options' => \Iquesters\Foundation\Support\Phone::options()],
+                ['id' => 'phone', 'label' => 'Mobile', 'type' => 'tel', 'required' => true, 'maxLength' => 20, 'placeholder' => 'e.g. 98000 00000'],
+                ['id' => 'gender', 'label' => 'Gender (optional)', 'type' => 'select', 'options' => self::choices(Donations::GENDERS)],
+                ['id' => 'address', 'label' => 'Address (optional)', 'type' => 'textarea', 'rows' => 2, 'maxLength' => 500],
+                // Set when changing a donation not yet paid (its order).
+                ['id' => 'order', 'type' => 'hidden'],
+            ],
+        ];
+    }
+
     /** @return array<int, array{value: string, label: string}> */
     private static function choices(array $map): array
     {
@@ -74,7 +139,8 @@ class PaymentForms
                 // "Don't ask": no UTR field at all.
                 ...($fields['utr'] === ProofFields::HIDDEN ? [] : [$utr]),
                 $screenshot,
-                ['id' => 'paid_on', 'label' => 'Paid on', 'type' => 'date'],
+                // Prefilled with today by the pay page; not in the future (checked on save too).
+                ['id' => 'paid_on', 'label' => 'Paid on', 'type' => 'date', 'max' => now()->toDateString()],
             ],
         ];
     }

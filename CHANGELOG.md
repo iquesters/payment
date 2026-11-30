@@ -5,6 +5,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **The pay page's *Change* button also for orders made before their type was recorded**: found by the order's source (e.g. older membership orders get *Change membership*).
+
+### Added (My payments)
+- **My payments** (menu, for everyone signed in; generic table `payment-mine-table`): the person's own orders for any organisation (donations, event passes, memberships), newest first, with *what*, organisation, amount, status (Paid / Being checked / Waiting for payment) and type; filters `?status=paid|pending` and search. A row opens the order: its items, payments (UTR) and, for a donation, what they have given that organisation that year; *Pay now* or *See the order*. Cancelled orders are left out; only their own orders. New permission `view-own-payments` (users, members, admins); the module is now assigned to `user` and `member` too. The pay page links to it (*All my payments*).
+
+### Added (donations)
+- **Donate** (`/donate/{organisation uid}`, form `payment-donation-{organisation uid}`): anyone signed in with a **verified email (or phone)** gives to the organisation's donation product (commerce): its suggested amounts as buttons or *Other amount* within its limits, then name, mobile, optional gender and address; the account's email is used (not a typed one). An order (source and ref_type `donation`), then the usual pay page; the organisers verify the payment as usual.
+- **Change donation** (pay page, until *Continue to payment*): back to the donate form filled in (amount, name, mobile, gender, address); saving updates the **same order** (its number and pay link) with the new amount. Only the donor's own order; after *Continue to payment* it can't change (409).
+- **"Donation: please pay" email** (`payment.donation_due`): when a donation is made, and again when its amount is changed: the amount, the reference and the pay link.
+- **"Donation received" email** (`payment.donation_received`): sent instead of *Payment confirmed* when a donation's payment is verified; a thank-you with the amount and reference (a formal receipt comes later).
+- **On the organisation's public page** (organisation `PublicPage`, when installed): a *Donate* button (with *Sign in to give.* for visitors). `/donate/{uid}?amount=1000` opens the form with that amount chosen.
+- Requires foundation `^2.2` (mobile numbers) and user-interface `^2.5` (amount buttons).
+
+### Changed
+- **"Paid on" starts at today** on the pay page (most people pay and send the details the same day) and can't be a future date.
+- The email previews' sample data is generic, not one app's.
+
 ## [1.2.0] – 2026-11-30
 
 ### Added

@@ -12,6 +12,11 @@
         <div class="alert alert-success small mb-0">{{ session('success') }}</div>
     @endif
 
+    @php($mine = \Illuminate\Support\Facades\Schema::hasTable('table_schemas') ? \Illuminate\Support\Facades\DB::table('table_schemas')->where('slug', 'payment-mine-table')->value('uid') : null)
+    @if ($mine && (int) $order->user_id === (int) auth()->id())
+        <a href="{{ url('/list/'.$mine) }}" class="small text-decoration-none"><i class="fas fa-receipt me-1"></i>All my payments</a>
+    @endif
+
     {{-- Our emails (payment received, confirmed…) sometimes land in Spam. --}}
     <div class="alert alert-info small d-flex gap-2 align-items-start mb-0" role="note">
         <i class="fas fa-envelope mt-1"></i>
@@ -135,7 +140,8 @@
                 <div class="card-body">
                     <h6 class="fs-6 mb-1">2. Send the payment details</h6>
                     <p class="small text-muted mb-3">{{ $proofInstruction ?? 'After paying, enter the transaction ID (UTR) from your UPI app and attach a screenshot.' }}</p>
-                    @include('userinterface::components.form', ['id' => $formId, 'entity_uid' => $order->uid, 'formData' => ''])
+                    {{-- "Paid on" starts at today (most people pay and send the details the same day). --}}
+                    @include('userinterface::components.form', ['id' => $formId, 'entity_uid' => $order->uid, 'formData' => json_encode(['paid_on' => now()->toDateString()])])
                 </div>
             </div>
         @else
