@@ -33,6 +33,8 @@ class PaymentService
         }
         $utr = self::normaliseUtr($utr);
         $this->assertUtrFree($order->organisation_id, $utr);
+        // Paying fixes the order (if "Continue to payment" wasn't used, e.g. an older page).
+        $order = $this->orders->startPayment($order, $userId);
         $method = PaymentMethod::upiFor($order->organisation_id);
 
         $payment = DB::transaction(function () use ($order, $userId, $utr, $proof, $paidOn, $method) {

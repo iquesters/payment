@@ -12,6 +12,12 @@
         <div class="alert alert-success small mb-0">{{ session('success') }}</div>
     @endif
 
+    {{-- Our emails (payment received, confirmed…) sometimes land in Spam. --}}
+    <div class="alert alert-info small d-flex gap-2 align-items-start mb-0" role="note">
+        <i class="fas fa-envelope mt-1"></i>
+        <div>We email you about this order (payment received, payment confirmed). <strong>Can't find our emails? Please check your Spam or Junk folder</strong> too.</div>
+    </div>
+
     {{-- The order --}}
     <div class="card border-0 shadow-sm">
         <div class="card-body">
@@ -61,7 +67,37 @@
             </div>
         @endif
 
-        @if ($upiLink)
+        @if ($reviewing)
+            {{-- First check the order: once they continue, it can't change (one order, one amount, one payment). --}}
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <h6 class="fs-6 mb-1">Check your order before paying</h6>
+                    <p class="small text-muted mb-3">The order above is what you'll pay for: {{ $money($order->total) }}.</p>
+                    <div class="alert alert-warning small d-flex gap-2 mb-3" role="note">
+                        <i class="fas fa-circle-info mt-1"></i>
+                        <div>
+                            <strong>Once you continue to payment, this order can't be changed:</strong>
+                            you won't be able to add or remove people or change what's in it. Names and contact details can still be corrected.
+                            @if ($change) Need a change? Do it now. @endif
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 align-items-center pay-start-actions">
+                        @if ($change)
+                            <a href="{{ $change['url'] }}" class="btn btn-outline-secondary"><i class="fas fa-pen me-1"></i>{{ $change['label'] }}</a>
+                        @endif
+                        {{-- Form schema payment-start ({uid} = the order): fixes the order, then the QR and the details form show. --}}
+                        <div>@include('userinterface::components.form', ['id' => $startFormId, 'entity_uid' => $order->uid, 'formData' => ''])</div>
+                    </div>
+                    <style>
+                        /* A button-only form: its action bar sits in line with "Change", no line or gap above it. */
+                        .pay-start-actions .lab-form-actions { margin-top: 0; padding: 0; border-top: 0; position: static; background: transparent; justify-content: flex-start; }
+                        /* The developers' "Form Rendered by Form Schema" note would push the button out of line here. */
+                        .pay-start-actions .ui-form-schema-label { display: none; }
+                        .pay-start-actions > .btn { min-height: 2.5rem; padding-left: 1.1rem; padding-right: 1.1rem; border-radius: 0.6rem; font-weight: 500; display: inline-flex; align-items: center; }
+                    </style>
+                </div>
+            </div>
+        @elseif ($upiLink)
             {{-- Step 1: pay by UPI --}}
             <div class="card border-0 shadow-sm">
                 <div class="card-body">
@@ -98,7 +134,7 @@
             <div class="card border-0 shadow-sm">
                 <div class="card-body">
                     <h6 class="fs-6 mb-1">2. Send the payment details</h6>
-                    <p class="small text-muted mb-3">After paying, enter the transaction ID (UTR) from your UPI app and attach a screenshot.</p>
+                    <p class="small text-muted mb-3">{{ $proofInstruction ?? 'After paying, enter the transaction ID (UTR) from your UPI app and attach a screenshot.' }}</p>
                     @include('userinterface::components.form', ['id' => $formId, 'entity_uid' => $order->uid, 'formData' => ''])
                 </div>
             </div>
@@ -141,11 +177,23 @@
     @endif
 </div>
 
-@if ($order->isPayable() && $upiLink)
-    {{-- QR drawn in the browser (qrcodejs 1.0.0), as on the event feedback poster. --}}
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+@if ($order->isPayable() && $upiLink && ! $reviewing)
+    {{-- QR drawn in the browser (qrcodejs 1.0.0), served by the app itself (user-interface's copy; else the CDN). --}}
+    @if (class_exists(\Iquesters\UserInterface\Support\VendorLibraries::class) && method_exists(\Iquesters\UserInterface\Support\VendorLibraries::class, 'script'))
+        {!! \Iquesters\UserInterface\Support\VendorLibraries::script('qrcodejs') !!}
+    @else
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    @endif
     <script>
-        new QRCode(document.getElementById('upi-qr'), { text: @json($upiLink), width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+        (function () {
+            const box = document.getElementById('upi-qr');
+            try {
+                new QRCode(box, { text: @json($upiLink), width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+            } catch (e) {
+                // The QR couldn't be drawn (e.g. the script was blocked): say so; the UPI ID and the button still work.
+                box.innerHTML = '<div class="small text-muted p-3" style="max-width: 220px;">The QR code couldn\'t load. Use the UPI ID beside it, or “Open in a UPI app” on your phone.</div>';
+            }
+        })();
     </script>
 @endif
 @endsection

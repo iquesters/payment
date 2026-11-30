@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\View\View;
 use Iquesters\Commerce\Models\Order;
+use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Models\Payment;
@@ -14,6 +15,8 @@ use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Services\PaymentService;
 use Iquesters\Payment\Support\PaymentAccess;
 use Iquesters\Payment\Support\PaymentForms;
+use Iquesters\Payment\Support\OrderChangeLinks;
+use Iquesters\Payment\Support\ProofFields;
 use Iquesters\Payment\Support\UpiLink;
 
 /**
@@ -32,10 +35,16 @@ class PayController extends Controller
 
         return view('payment::pay', [
             'order' => $order->load(['lines', 'organisation']),
+            // Not gone on to pay yet: the order is shown to check first ("Continue to payment").
+            'reviewing' => $order->isChangeable(),
+            'change' => $order->isChangeable() ? OrderChangeLinks::for($order) : null,
+            'startFormId' => PaymentForms::START,
             'method' => $method,
             'upiLink' => $method && $method->setting('upi_id') ? UpiLink::for($method, $order) : null,
             'payments' => Payment::query()->where('order_id', $order->id)->latest('id')->get(),
-            'formId' => PaymentForms::PROOF,
+            // The organisation's payment-details form (its UTR / screenshot choices).
+            'formId' => $order->organisation ? PaymentForms::syncProof($order->organisation) : PaymentForms::PROOF,
+            'proofInstruction' => ProofFields::instruction(ProofFields::for((int) $order->organisation_id)),
             'refundPolicy' => (string) $order->organisation?->getMetaValue('refund_policy'),
             'returnUrl' => $this->returnUrl($request),
         ]);
@@ -45,9 +54,14 @@ class PayController extends Controller
     {
         $order = $this->order($request, $uid);
         $conf = ConfProvider::from(Module::PAYMENT);
+        // As the organisation asks (Payment settings): UTR required / optional / not asked; screenshot required / optional.
+        $fields = ProofFields::for((int) $order->organisation_id);
+        if ($fields['utr'] === ProofFields::HIDDEN) {
+            $request->request->remove('utr');
+        }
         $request->validate([
-            'utr' => [(bool) $conf->require_utr ? 'required' : 'nullable', 'string', 'max:32', 'regex:/^[A-Za-z0-9 -]{6,32}$/'],
-            'proof' => [(bool) $conf->require_proof_file ? 'required' : 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:'.(int) $conf->proof_max_kb],
+            'utr' => [$fields['utr'] === ProofFields::REQUIRED ? 'required' : 'nullable', 'string', 'max:32', 'regex:/^[A-Za-z0-9 -]{6,32}$/'],
+            'proof' => [$fields['proof'] === ProofFields::REQUIRED ? 'required' : 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:'.(int) $conf->proof_max_kb],
             'paid_on' => ['nullable', 'date', 'before_or_equal:today'],
         ], ['utr.regex' => 'Enter the transaction ID as shown in your UPI app (letters and numbers).']);
 
@@ -64,6 +78,21 @@ class PayController extends Controller
         session()->flash('success', 'Thank you. Your payment details were sent; the organisers will verify them.');
 
         return response()->json(['success' => true, 'message' => 'Payment details sent.', 'redirect_url' => $back]);
+    }
+
+    /** "Continue to payment": the order is fixed from now on; then the QR and the details form show. */
+    public function start(Request $request, string $uid): JsonResponse
+    {
+        $order = $this->order($request, $uid);
+        if (! $order->isPayable()) {
+            return response()->json(['success' => false, 'message' => 'This order is '.strtolower($order->statusLabel()).'.'], 422);
+        }
+        app(OrderService::class)->startPayment($order, (int) $request->user()->id);
+
+        $page = url('/pay/'.$order->uid);
+        $previous = url()->previous();
+
+        return response()->json(['success' => true, 'message' => 'Now pay by UPI, then send the details.', 'redirect_url' => str_starts_with($previous, $page) ? $previous : $page]);
     }
 
     private function order(Request $request, string $uid): Order

@@ -7,6 +7,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Organisation\Support\OrganisationAccess;
@@ -14,6 +15,7 @@ use Iquesters\Organisation\Support\OrganisationContext;
 use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Support\PaymentAccess;
 use Iquesters\Payment\Support\PaymentForms;
+use Iquesters\Payment\Support\ProofFields;
 use Iquesters\Payment\Support\UpiLink;
 
 /** Payment settings of an organisation (form schema payment-settings): UPI ID, payee name, cash, refund policy. */
@@ -48,6 +50,8 @@ class PaymentSettingsController extends Controller
                 'upi_id' => $upi?->setting('upi_id'),
                 'payee_name' => $upi?->setting('payee_name'),
                 'instructions' => $upi?->setting('instructions'),
+                'utr_field' => ProofFields::for((int) $organisation->id)['utr'],
+                'proof_field' => ProofFields::for((int) $organisation->id)['proof'],
                 'cash_enabled' => (bool) $cash?->is_active,
                 'refund_policy' => $organisation->getMetaValue('refund_policy'),
             ],
@@ -62,6 +66,8 @@ class PaymentSettingsController extends Controller
             'upi_id' => ['nullable', 'string', 'max:256', 'required_if:upi_enabled,1,true'],
             'payee_name' => ['nullable', 'string', 'max:100', 'required_if:upi_enabled,1,true'],
             'instructions' => ['nullable', 'string', 'max:1000'],
+            'utr_field' => ['nullable', Rule::in(array_keys(ProofFields::UTR_CHOICES))],
+            'proof_field' => ['nullable', Rule::in(array_keys(ProofFields::PROOF_CHOICES))],
             'cash_enabled' => ['nullable', 'boolean'],
             'refund_policy' => ['nullable', 'string', 'max:5000'],
         ]);
@@ -79,6 +85,9 @@ class PaymentSettingsController extends Controller
                     'upi_id' => trim((string) ($data['upi_id'] ?? '')),
                     'payee_name' => trim((string) ($data['payee_name'] ?? '')),
                     'instructions' => trim((string) ($data['instructions'] ?? '')),
+                    // What payers send (not sent: as before, else the module settings).
+                    'utr_field' => $data['utr_field'] ?? ProofFields::for((int) $organisation->id)['utr'],
+                    'proof_field' => $data['proof_field'] ?? ProofFields::for((int) $organisation->id)['proof'],
                 ]]
             );
             PaymentMethod::query()->updateOrCreate(
@@ -87,6 +96,9 @@ class PaymentSettingsController extends Controller
             );
             $organisation->setMetaValue('refund_policy', trim((string) ($data['refund_policy'] ?? '')));
         });
+
+        // The pay page's details form follows the choices.
+        PaymentForms::syncProof($organisation);
 
         return response()->json(['success' => true, 'message' => 'Payment settings saved.']);
     }

@@ -11,6 +11,7 @@ use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Support\PaymentAccess;
+use Iquesters\Payment\Support\PaymentForms;
 use Iquesters\Payment\Support\UpiLink;
 use Iquesters\Payment\Tests\TestCase;
 
@@ -64,9 +65,61 @@ class PaymentTest extends TestCase
         $buyer = $this->memberOf($organisation);
         $order = $this->makeOrder($organisation, $buyer);
 
+        // First the order to check, with the warning; no QR yet.
         $this->actingAs($buyer)->get('/pay/'.$order->uid.'?return=/events')
-            ->assertOk()->assertSee('TTV-MEET-0001')->assertSee('ttv.alumni@okaxis')->assertSee('upi-qr', false);
+            ->assertOk()->assertSee('TTV-MEET-0001')->assertSee('Check your order before paying')->assertSee("this order can't be changed", false)
+            ->assertSee('Please check your Spam or Junk folder')
+            ->assertSee(PaymentForms::START)->assertDontSee('upi-qr', false);
         $this->actingAs($this->memberOf($organisation))->get('/pay/'.$order->uid)->assertNotFound();
+
+        // "Continue to payment": the order is fixed; now the QR and the details form.
+        $this->actingAs($buyer)->postJson('/pay/'.$order->uid.'/start')->assertOk()->assertJsonPath('success', true);
+        $this->assertFalse($order->fresh()->isChangeable());
+        $this->actingAs($buyer)->get('/pay/'.$order->uid)
+            ->assertOk()->assertSee('ttv.alumni@okaxis')->assertSee('upi-qr', false)->assertDontSee('Check your order before paying');
+    }
+
+    public function test_each_organisation_chooses_what_payers_send(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $admin = $this->memberOf($organisation, 'admin');
+        $buyer = $this->memberOf($organisation);
+        $this->upi($organisation);
+        $settings = ['upi_enabled' => true, 'upi_id' => 'ttv.alumni@okaxis', 'payee_name' => 'TTV Alumni'];
+
+        // Default: both required (as before).
+        $order = $this->makeOrder($organisation, $buyer);
+        $this->actingAs($buyer)->post('/pay/'.$order->uid, [], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonValidationErrors(['utr', 'proof']);
+
+        // The organisation doesn't ask for the UTR; the screenshot is optional.
+        $this->actingAs($admin)->putJson('/payment/settings/'.$organisation->uid, $settings + ['utr_field' => 'hidden', 'proof_field' => 'optional'])->assertOk();
+        $this->actingAs($admin)->get('/payment/settings/'.$organisation->uid)->assertOk();
+        $form = json_decode(\Illuminate\Support\Facades\DB::table('form_schemas')->where('slug', PaymentForms::proofSlug($organisation->uid))->value('schema'), true);
+        $this->assertSame(['proof', 'paid_on'], array_column($form['fields'], 'id'));
+        $this->assertFalse($form['fields'][0]['required']);
+
+        // The pay page uses that form and says so; sending nothing but the date is accepted, no UTR kept.
+        $this->actingAs($buyer)->postJson('/pay/'.$order->uid.'/start')->assertOk();
+        $this->actingAs($buyer)->get('/pay/'.$order->uid)->assertOk()->assertSee(PaymentForms::proofSlug($organisation->uid))->assertSee('attach a screenshot if you can')->assertDontSee('enter the transaction ID');
+        $this->actingAs($buyer)->post('/pay/'.$order->uid, ['utr' => 'ignored', 'paid_on' => now()->toDateString()], ['Accept' => 'application/json'])->assertOk();
+        $this->assertNull(Payment::query()->where('order_id', $order->id)->sole()->utr);
+
+        // UTR optional: the field is there, not required.
+        $this->actingAs($admin)->putJson('/payment/settings/'.$organisation->uid, $settings + ['utr_field' => 'optional', 'proof_field' => 'required'])->assertOk();
+        $form = json_decode(\Illuminate\Support\Facades\DB::table('form_schemas')->where('slug', PaymentForms::proofSlug($organisation->uid))->value('schema'), true);
+        $this->assertSame([false, true], [$form['fields'][0]['required'], $form['fields'][1]['required']]);
+    }
+
+    public function test_sending_the_details_fixes_the_order_even_without_continue(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $this->upi($organisation);
+        $buyer = $this->memberOf($organisation);
+        $order = $this->makeOrder($organisation, $buyer);
+        $this->assertTrue($order->isChangeable());
+
+        $this->sendProof($order, $buyer)->assertOk();
+        $this->assertNotNull($order->fresh()->payment_started_at);
     }
 
     public function test_the_same_item_twice_shows_once_with_its_count(): void
