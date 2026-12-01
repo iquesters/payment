@@ -20,6 +20,24 @@ class Donations
 
     public const GENDERS = ['male' => 'Male', 'female' => 'Female', 'other' => 'Other', 'not_said' => 'Prefer not to say'];
 
+    /** The word for giving (setting donation_label: "Donate", "Contribute"…): the button, the page title, "{word} to {organisation}". */
+    public static function label(): string
+    {
+        try {
+            $label = trim((string) \Iquesters\Foundation\Support\ConfProvider::from(\Iquesters\Payment\Enums\Module::PAYMENT)->donation_label);
+        } catch (\Throwable $e) {
+            $label = '';
+        }
+
+        return $label !== '' ? $label : 'Donate';
+    }
+
+    /** The form's heading: "Contribute to TTV Alumni Association". */
+    public static function heading(Organisation $organisation): string
+    {
+        return self::label().' to '.$organisation->name;
+    }
+
     /** The organisation's donation product on sale (public, active), if any. */
     public static function product(Organisation $organisation): ?Product
     {

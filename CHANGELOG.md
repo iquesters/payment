@@ -3,7 +3,12 @@
 All notable changes to `iquesters/payment` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.4.0] – 2026-12-01
+
+### Added
+- **Setting `donation_label`** (default *Donate*): the word for giving to an organisation, e.g. *Contribute*. Used for the public page's button, the donate page's title and the form's heading, *{word} to {organisation}* (was *Support {organisation}*).
+
+## [1.3.0] – 2026-11-30
 
 ### Changed
 - **The pay page's *Change* button also for orders made before their type was recorded**: found by the order's source (e.g. older membership orders get *Change membership*).

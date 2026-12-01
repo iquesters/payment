@@ -1,6 +1,6 @@
 @extends('userinterface::layouts.app')
 
-@section('page-title', \Iquesters\Foundation\Helpers\MetaHelper::make(['Donate', $organisation->name]))
+@section('page-title', \Iquesters\Foundation\Helpers\MetaHelper::make([\Iquesters\Payment\Support\Donations::label(), $organisation->name]))
 
 @section('content')
 {{-- Full width, like every other page in the app layout. --}}
