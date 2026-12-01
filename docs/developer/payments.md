@@ -39,6 +39,7 @@ The Payments table and Payment settings themselves are for org-admins (`ensure.p
 | `require_utr` | `true` | The payer must enter the UTR |
 | `require_proof_file` | `true` | The payer must attach a screenshot |
 | `proof_max_kb` | `5120` | Largest screenshot (KB) |
+| `donation_label` | `Donate` | The word for giving to an organisation (e.g. `Contribute`): the public page's button, the donate page's title, the form's heading "{word} to {organisation}" |
 
 ## Tables
 

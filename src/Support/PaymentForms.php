@@ -55,7 +55,7 @@ class PaymentForms
     public static function syncDonation(\Iquesters\Organisation\Models\Organisation $organisation, \Iquesters\Commerce\Models\Product $product): string
     {
         $slug = self::donationSlug($organisation);
-        self::upsert($slug, 'Donate: '.$organisation->name, self::donation($organisation, $product));
+        self::upsert($slug, Donations::label().': '.$organisation->name, self::donation($organisation, $product));
 
         return $slug;
     }
@@ -71,7 +71,7 @@ class PaymentForms
         $amount = ['id' => 'amount', 'type' => 'number', 'min' => $limits['min'], 'step' => '1', 'helperText' => $product->amountLimitsText().'.']
             + ($limits['max'] !== null ? ['max' => $limits['max']] : []);
         $fields = [
-            ['id' => 'gift', 'type' => 'section', 'label' => 'Support '.$organisation->name,
+            ['id' => 'gift', 'type' => 'section', 'label' => Donations::heading($organisation),
                 'description' => $product->donationMessage() ?? 'Every gift helps '.$organisation->name.'. Thank you for giving.'],
         ];
         if ($suggested = $product->suggestedAmounts()) {

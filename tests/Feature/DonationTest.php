@@ -59,6 +59,7 @@ class DonationTest extends TestCase
             ->assertViewHas('formData', fn ($data) => $data['donation_choice'] === '2000' && $data['email'] === $user->email);
         $fields = collect(json_decode(DB::table('form_schemas')->where('slug', PaymentForms::donationSlug($organisation))->value('schema'), true)['fields']);
         $this->assertSame('Your gift funds scholarships.', $fields->firstWhere('id', 'gift')['description']);
+        $this->assertSame('Donate to '.$organisation->name, $fields->firstWhere('id', 'gift')['label']);
         $this->assertSame(['500', '1000', '2000', 'other'], array_column($fields->firstWhere('id', 'donation_choice')['options'], 'value'));
         $this->assertTrue($fields->firstWhere('id', 'email')['readonly']);
 
@@ -144,5 +145,19 @@ class DonationTest extends TestCase
         // Signed in: the button without the note.
         $this->actingAs($this->makeUser())->get('/o/'.$organisation->uid)->assertOk()
             ->assertSee('/donate/'.$organisation->uid, false)->assertDontSee('Sign in to give.');
+    }
+
+    public function test_the_word_for_giving_is_a_setting(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $organisation->setMetaValue(OrganisationProfile::PUBLIC_PAGE, '1');
+        $this->donationProduct($organisation);
+        \Iquesters\Foundation\Support\ConfProvider::from(\Iquesters\Payment\Enums\Module::PAYMENT)->update(['donation_label' => 'Contribute']);
+
+        // The public page's button, the page title and the form's heading: "Contribute to {organisation}".
+        $this->get('/o/'.$organisation->uid)->assertOk()->assertSee('</i>Contribute', false)->assertDontSee('</i>Donate', false);
+        $this->actingAs($this->verifiedUser())->get('/donate/'.$organisation->uid)->assertOk()->assertSee('Contribute');
+        $fields = collect(json_decode(DB::table('form_schemas')->where('slug', PaymentForms::donationSlug($organisation))->value('schema'), true)['fields']);
+        $this->assertSame('Contribute to '.$organisation->name, $fields->firstWhere('id', 'gift')['label']);
     }
 }

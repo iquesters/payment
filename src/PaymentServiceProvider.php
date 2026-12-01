@@ -16,11 +16,11 @@ class PaymentServiceProvider extends BaseServiceProvider
         // Its messages (payment details received, confirmed, not accepted), when notifications is installed.
         \Iquesters\Payment\Support\PaymentNotifications::register();
 
-        // The organisation's public page (/o/{uid}): "Donate", when it has a donation on sale.
+        // The organisation's public page (/o/{uid}): "Donate" (setting donation_label), when it has a donation on sale.
         if (class_exists(\Iquesters\Organisation\Support\PublicPage::class)) {
             $page = app(\Iquesters\Organisation\Support\PublicPage::class);
             $page->action('donate', fn ($organisation, $user) => \Iquesters\Payment\Support\Donations::product($organisation) ? [
-                'label' => 'Donate',
+                'label' => \Iquesters\Payment\Support\Donations::label(),
                 'url' => route('payment.donate', $organisation->uid),
                 'icon' => 'fa-heart',
                 'variant' => 'outline',
