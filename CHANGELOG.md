@@ -3,6 +3,11 @@
 All notable changes to `iquesters/payment` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+- **Dates and times shown the way each viewer wants** (their time zone, date format and clock; foundation `LocalTime`): The pay page's earlier payments, the Payments list (submitted), My payments. Needs foundation 2.3. Stored times stay UTC; dates on their own (no time of day) are shown in the person's date format.
+
 ## [1.4.0] – 2026-12-01
 
 ### Added

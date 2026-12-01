@@ -24,7 +24,7 @@
         <div class="col-6 col-md-3">
             <div class="text-muted">UTR</div>
             <div class="fw-semibold font-monospace text-break">{{ $payment->utr ?: '—' }}</div>
-            <div class="text-muted">{{ $payment->paid_on?->format('j M Y') }}</div>
+            <div class="text-muted">{{ \Iquesters\Foundation\Support\LocalTime::date($payment->paid_on) }}</div>
         </div>
     </div>
 
@@ -60,7 +60,7 @@
             @foreach ($others as $other)
                 <li class="mb-1">
                     <span class="badge text-bg-{{ ['submitted' => 'warning', 'verified' => 'success', 'rejected' => 'danger'][$other->status] ?? 'secondary' }}">{{ $other->statusLabel() }}</span>
-                    {{ $other->created_at?->format('j M, g:i A') }}@if ($other->utr) · UTR <span class="font-monospace">{{ $other->utr }}</span>@endif · {{ $money($other->amount) }}
+                    {{ \Iquesters\Foundation\Support\LocalTime::show($other->created_at, 'shorttime') }}@if ($other->utr) · UTR <span class="font-monospace">{{ $other->utr }}</span>@endif · {{ $money($other->amount) }}
                     @if ($other->reason)<div class="text-danger-emphasis">Rejected: {{ $other->reason }}</div>@endif
                 </li>
             @endforeach

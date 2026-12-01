@@ -171,16 +171,16 @@ class PaymentAdminController extends Controller
             'kind' => $payment->kind === PaymentMethod::KIND_CASH ? 'Cash' : 'UPI',
             'status' => $payment->status,
             'status_label' => $payment->statusLabel(),
-            'paid_on' => $payment->paid_on?->format('j M Y'),
+            'paid_on' => (\Iquesters\Foundation\Support\LocalTime::date($payment->paid_on) ?: null),
             'organisation' => $payment->organisation?->name,
-            'submitted_at' => $payment->created_at?->format('Y-m-d H:i'),
+            'submitted_at' => (\Iquesters\Foundation\Support\LocalTime::show($payment->created_at, 'datetime') ?: null),
             'is_open' => $payment->status === Payment::STATUS_SUBMITTED ? '1' : '0',
             // For the row card: a coloured badge, the reason of a rejection, a later attempt.
             'status_tone' => self::TONES[$payment->status] ?? 'secondary',
             'reason' => $payment->status === Payment::STATUS_REJECTED ? $payment->reason : null,
             'attempt_label' => $attempt > 1 ? self::ordinal($attempt).' attempt' : null,
             'mismatch_label' => $mismatch ? 'The amount differs from the order total' : null,
-            'submitted_at_label' => $payment->created_at?->format('j M, g:i A'),
+            'submitted_at_label' => (\Iquesters\Foundation\Support\LocalTime::show($payment->created_at, 'shorttime') ?: null),
         ];
     }
 }

@@ -190,6 +190,15 @@ class PaymentTest extends TestCase
 
         $rows = $this->actingAs($admin)->getJson('/payment/payments/data')->assertOk()->json('response_schema.data');
         $this->assertSame([['TTV-MEET-0001', '1', 'Waiting for verification']], array_map(fn ($r) => [$r['reference'], $r['is_open'], $r['status_label']], $rows));
+
+        // When it was sent: stored in UTC, shown in the viewer's device time zone (cookie iq_tz).
+        $payment->forceFill(['created_at' => \Illuminate\Support\Carbon::parse('2026-12-01 11:41:00', 'UTC')])->save();
+        $row = $this->actingAs($admin)->withCredentials()->withUnencryptedCookie('iq_tz', 'Asia/Kolkata')->getJson('/payment/payments/data')->json('response_schema.data.0');
+        $this->assertSame(['1 Dec 2026, 5:11 PM', '1 Dec, 5:11 PM'], [$row['submitted_at'], $row['submitted_at_label']]);
+        // …and in the viewer's format: a US-style device with a 24-hour clock.
+        $row = $this->actingAs($admin)->withCredentials()->withUnencryptedCookie('iq_fmt', 'mdy-24')->getJson('/payment/payments/data')->json('response_schema.data.0');
+        $this->assertSame(['Dec 1, 2026, 17:11', 'Dec 1, 17:11'], [$row['submitted_at'], $row['submitted_at_label']]);
+        $this->assertSame('2026-12-01 11:41:00', $payment->fresh()->getRawOriginal('created_at')); // storage untouched
         $this->actingAs($admin)->get('/payment/payments/'.$payment->uid.'/summary')->assertOk()->assertSee('412345678901');
         $this->actingAs($admin)->get('/payment/payments/'.$payment->uid.'/proof')->assertOk();
 
