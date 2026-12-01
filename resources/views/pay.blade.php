@@ -164,7 +164,7 @@
                 <ul class="list-unstyled mb-0">
                     @foreach ($payments as $payment)
                         <li class="py-1 border-top d-flex flex-wrap justify-content-between gap-2">
-                            <span>{{ $payment->created_at?->format('j M Y, H:i') }} · {{ $payment->kind === \Iquesters\Payment\Models\PaymentMethod::KIND_CASH ? 'Cash' : 'UPI' }}@if ($payment->utr) · UTR <span class="font-monospace">{{ $payment->utr }}</span>@endif</span>
+                            <span>{{ \Iquesters\Foundation\Support\LocalTime::show($payment->created_at, 'datetime') }} · {{ $payment->kind === \Iquesters\Payment\Models\PaymentMethod::KIND_CASH ? 'Cash' : 'UPI' }}@if ($payment->utr) · UTR <span class="font-monospace">{{ $payment->utr }}</span>@endif</span>
                             <span>{{ $money($payment->amount) }} · {{ $payment->statusLabel() }}</span>
                         </li>
                     @endforeach

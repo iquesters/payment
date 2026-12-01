@@ -8,7 +8,7 @@
         <div>
             <div class="text-muted">{{ $order->organisation?->name }}</div>
             <div class="fw-semibold fs-6">{{ \Iquesters\Payment\Http\Controllers\MyPaymentsController::what($order) }}</div>
-            <div class="text-muted">Order <span class="font-monospace">{{ $order->reference }}</span> · {{ ($order->paid_at ?? $order->created_at)?->format('j M Y') }}</div>
+            <div class="text-muted">Order <span class="font-monospace">{{ $order->reference }}</span> · {{ \Iquesters\Foundation\Support\LocalTime::show($order->paid_at ?? $order->created_at, 'date') }}</div>
         </div>
         <div class="text-end">
             <div class="fs-5 fw-semibold">{{ $money($order->total) }}</div>
@@ -32,7 +32,7 @@
             <div class="fw-semibold mb-1">Payments</div>
             @foreach ($payments as $payment)
                 <div class="d-flex flex-wrap justify-content-between gap-2 py-1 border-top">
-                    <span>{{ $payment->created_at?->format('j M Y') }} · {{ $payment->kind === \Iquesters\Payment\Models\PaymentMethod::KIND_CASH ? 'Cash' : 'UPI' }}@if ($payment->utr) · UTR <span class="font-monospace">{{ $payment->utr }}</span>@endif</span>
+                    <span>{{ \Iquesters\Foundation\Support\LocalTime::show($payment->created_at, 'date') }} · {{ $payment->kind === \Iquesters\Payment\Models\PaymentMethod::KIND_CASH ? 'Cash' : 'UPI' }}@if ($payment->utr) · UTR <span class="font-monospace">{{ $payment->utr }}</span>@endif</span>
                     <span>{{ $money($payment->amount) }} · {{ $payment->statusLabel() }}</span>
                 </div>
             @endforeach

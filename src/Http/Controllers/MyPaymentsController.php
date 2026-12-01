@@ -116,7 +116,7 @@ class MyPaymentsController extends Controller
         return [
             'uid' => $order->uid,
             'reference' => $order->reference,
-            'date' => ($order->paid_at ?? $order->created_at)?->format('j M Y'),
+            'date' => (\Iquesters\Foundation\Support\LocalTime::show($order->paid_at ?? $order->created_at, 'date') ?: null),
             'what' => self::what($order),
             'kind' => self::KINDS[self::kindOf($order)],
             'organisation' => $order->organisation?->name,
