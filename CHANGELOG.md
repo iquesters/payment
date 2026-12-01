@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Name is prefilled only when it's a real name**: an account made with a sign-in code gets a name guessed from its email (`pritam@…` → *Pritam*) or phone (*User 0001*); the donate form now leaves *Name* empty for such an account, so the person types their real name (a name they typed, or from Google, is still filled in). Needs foundation 2.4 (`PersonName`).
+
+## [1.5.0] – 2026-12-01
+
 ### Changed
 - **Dates and times shown the way each viewer wants** (their time zone, date format and clock; foundation `LocalTime`): The pay page's earlier payments, the Payments list (submitted), My payments. Needs foundation 2.3. Stored times stay UTC; dates on their own (no time of day) are shown in the person's date format.
 
