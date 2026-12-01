@@ -81,6 +81,22 @@ class DonationTest extends TestCase
         $this->assertSame('750.00', (string) Order::query()->where('source', Donations::SOURCE)->latest('id')->first()->total);
     }
 
+    public function test_the_name_is_prefilled_only_when_it_is_a_real_one(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $this->donationProduct($organisation);
+
+        // A real name (typed, or from Google): prefilled.
+        $named = $this->verifiedUser();
+        $named->forceFill(['name' => 'Rahul Sen'])->save();
+        $this->actingAs($named)->get('/donate/'.$organisation->uid)->assertViewHas('formData', fn ($d) => ($d['name'] ?? '') === 'Rahul Sen');
+
+        // Only the name guessed at sign-up from their email (pritam@… → "Pritam"): left for them to type.
+        $guessed = $this->verifiedUser();
+        $guessed->forceFill(['name' => 'Pritam', 'email' => 'pritam@iquesters.test'])->save();
+        $this->actingAs($guessed)->get('/donate/'.$organisation->uid)->assertViewHas('formData', fn ($d) => ($d['name'] ?? '') === '');
+    }
+
     public function test_the_donor_changes_the_amount_before_paying(): void
     {
         $organisation = $this->makeOrganisation();

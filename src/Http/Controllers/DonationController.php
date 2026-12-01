@@ -51,7 +51,8 @@ class DonationController extends Controller
             'verifyUrl' => Route::has('verification.notice') ? route('verification.notice') : null,
             'formId' => PaymentForms::syncDonation($organisation, $product),
             'formData' => array_filter([
-                'name' => $order?->buyer_name ?? $user->name ?? '',
+                // The order's name when changing it; else their name only when it's a real one (not guessed at sign-up).
+                'name' => $order?->buyer_name ?? \Iquesters\Foundation\Support\PersonName::real($user) ?? '',
                 'email' => $user->email ?? '',
                 'phone_code' => $code,
                 'phone' => $number,
