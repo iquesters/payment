@@ -39,7 +39,23 @@ class MyPaymentsController extends Controller
         $offset = max(0, (int) $request->query('offset', 0));
         $length = min(100, max(1, (int) $request->query('length', 25)));
         $total = (clone $query)->count();
-        $rows = $query->latest('id')->skip($offset)->take($length)->get()->map(fn (Order $o) => $this->row($o))->all();
+        // The table's column → what it sorts by; ?sort=status_label,-date sorts by several (Shift-click).
+        $sorts = [
+            'date' => \Illuminate\Support\Facades\DB::raw('coalesce(orders.paid_at, orders.created_at)'),
+            'organisation' => \Iquesters\Organisation\Models\Organisation::query()->select('name')->whereColumn('organisations.id', 'orders.organisation_id'),
+            'amount' => 'orders.total',
+            'status_label' => 'orders.status',
+            'reference' => 'orders.reference',
+        ];
+        $sorted = false;
+        foreach (array_filter(explode(',', (string) $request->query('sort', ''))) as $sort) {
+            if ($column = $sorts[ltrim($sort, '-')] ?? null) {
+                $query->orderBy($column, str_starts_with($sort, '-') ? 'desc' : 'asc');
+                $sorted = true;
+            }
+        }
+        $sorted ? $query->orderByDesc('orders.id') : $query->latest('orders.id');
+        $rows = $query->skip($offset)->take($length)->get()->map(fn (Order $o) => $this->row($o))->all();
 
         return ApiResponse::success($rows, 'OK', 200, ['pagination' => ['total' => $total, 'offset' => $offset, 'length' => $length]]);
     }

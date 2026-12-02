@@ -51,11 +51,11 @@ class PaymentSeeder extends BaseSeeder
                         'dt-options' => [
                             'columns' => [
                                 ['data' => 'date', 'title' => 'Date', 'visible' => true],
-                                ['data' => 'what', 'title' => 'What', 'visible' => true, 'link' => true],
+                                ['data' => 'what', 'title' => 'What', 'visible' => true, 'link' => true, 'orderable' => false],
                                 ['data' => 'organisation', 'title' => 'Organisation', 'visible' => true],
                                 ['data' => 'amount', 'title' => 'Amount', 'visible' => true],
                                 ['data' => 'status_label', 'title' => 'Status', 'visible' => true],
-                                ['data' => 'kind', 'title' => 'Type', 'visible' => true],
+                                ['data' => 'kind', 'title' => 'Type', 'visible' => true, 'orderable' => false],
                                 ['data' => 'reference', 'title' => 'Order', 'visible' => true],
                             ],
                             'options' => ['pageLength' => 25, 'order' => [], 'responsive' => true],
