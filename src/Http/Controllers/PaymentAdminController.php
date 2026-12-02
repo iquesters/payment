@@ -48,8 +48,6 @@ class PaymentAdminController extends Controller
         if (in_array($status, array_keys(Payment::LABELS), true)) {
             $query->where('status', $status);
         }
-        // Payments waiting for a decision first.
-        $query->orderByRaw('case when status = ? then 0 else 1 end', [Payment::STATUS_SUBMITTED]);
         if ($search = trim((string) $request->query('search', ''))) {
             $like = '%'.addcslashes($search, '%_\\').'%';
             $query->where(fn (Builder $q) => $q->where('utr', 'like', $like)
@@ -59,7 +57,31 @@ class PaymentAdminController extends Controller
         $offset = max(0, (int) $request->query('offset', 0));
         $length = min(100, max(1, (int) $request->query('length', 25)));
         $total = (clone $query)->count();
-        $rows = $query->latest('id')->skip($offset)->take($length)->get()->map(fn (Payment $p) => $this->row($p))->all();
+        // The table's column → what it sorts by; ?sort=status_label,-submitted_at sorts by several (Shift-click).
+        $order = fn (string $column) => Order::query()->select($column)->whereColumn('orders.id', 'payments.order_id');
+        $sorts = [
+            'reference' => $order('reference'),
+            'buyer' => $order('buyer_name'),
+            'expected' => $order('total'),
+            'amount_label' => 'payments.amount',
+            'utr' => 'payments.utr',
+            'kind' => 'payments.kind',
+            'status_label' => 'payments.status',
+            'organisation' => \Iquesters\Organisation\Models\Organisation::query()->select('name')->whereColumn('organisations.id', 'payments.organisation_id'),
+            'submitted_at' => 'payments.created_at',
+        ];
+        $sorted = false;
+        foreach (array_filter(explode(',', (string) $request->query('sort', ''))) as $sort) {
+            if ($column = $sorts[ltrim($sort, '-')] ?? null) {
+                $query->orderBy($column, str_starts_with($sort, '-') ? 'desc' : 'asc');
+                $sorted = true;
+            }
+        }
+        if (! $sorted) {
+            // Payments waiting for a decision first.
+            $query->orderByRaw('case when payments.status = ? then 0 else 1 end', [Payment::STATUS_SUBMITTED]);
+        }
+        $rows = $query->latest('payments.id')->skip($offset)->take($length)->get()->map(fn (Payment $p) => $this->row($p))->all();
 
         return ApiResponse::success($rows, 'OK', 200, ['pagination' => ['total' => $total, 'offset' => $offset, 'length' => $length]]);
     }
