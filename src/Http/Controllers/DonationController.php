@@ -39,7 +39,10 @@ class DonationController extends Controller
         $order = $request->query('order') ? $this->changeable($request, $organisation, (string) $request->query('order')) : null;
         $line = $order?->lines->first();
         $meta = (array) ($line?->meta ?? []);
-        [$code, $number] = $this->splitPhone((string) ($order?->buyer_phone ?? $user->phone ?? ''));
+        // The order's mobile when changing it; else theirs only when verified or saved by them in Settings.
+        [$code, $number] = $order?->buyer_phone
+            ? Phone::split($order->buyer_phone)
+            : (\Iquesters\Foundation\Support\PersonPhone::real($user) ?? ['+91', '']);
         // The amount: the order's, else one from a link (?amount=1000).
         $preset = $order ? Donations::key((float) $order->total) : (string) $request->query('amount', '');
         $suggested = in_array($preset, Donations::choices($product), true);
@@ -178,20 +181,5 @@ class DonationController extends Controller
     private function organisation(string $uid): Organisation
     {
         return Organisation::query()->where('uid', $uid)->where('status', 'active')->firstOrFail();
-    }
-
-    /** "+91 98000 00001" → ["+91", "98000 00001"]. */
-    private function splitPhone(string $phone): array
-    {
-        $phone = trim($phone);
-        $codes = Phone::codes();
-        usort($codes, fn ($a, $b) => strlen($b) <=> strlen($a));
-        foreach ($codes as $code) {
-            if (str_starts_with($phone, $code.' ')) {
-                return [$code, trim(substr($phone, strlen($code)))];
-            }
-        }
-
-        return ['+91', $phone];
     }
 }
