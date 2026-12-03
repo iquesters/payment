@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Donate prefills the mobile only when it is the person's own**: verified (they signed in with it by code) or saved by them in Settings (foundation `PersonPhone`); a number an admin typed is left for them to type. The country code and number are read right however the number was stored (`+919800000001` was put whole in *Mobile*). Needs foundation 2.5.
+
+## [1.5.2] – 2026-12-02
+
 ### Fixed
 - **Every column header sorts**, by what the column shows (a status by its status, an amount by the amount, a date by the date), not only a few; **Shift-click sorts by several columns** (`?sort=status_label,-created_at`). Columns worked out per row (My payments: What, Type) no longer show a sort arrow that did nothing. Payments (admin) and My payments ignored the header click before; the admin list still puts payments to check first when no column is chosen.
 
