@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **My payments API for the apps** (`/api/payment/v1/me/payments`, Bearer token): the person's own orders for any organisation, things to pay first (`status=pending|paid`); one order with its items, the payments sent and how to pay it (UPI link with the exact amount and reference, what the organisation asks for); `POST …/{uid}/start` (Continue to payment) and `POST …/{uid}/proof` (the transaction ID, optionally a screenshot). Same rules as the website's My payments and pay page. The module now declares its API in `composer.json` (`extra.platform.api`). See `docs/developer/payments.md`.
+
 ### Changed
 - **Donate prefills the mobile only when it is the person's own**: verified (they signed in with it by code) or saved by them in Settings (foundation `PersonPhone`); a number an admin typed is left for them to type. The country code and number are read right however the number was stored (`+919800000001` was put whole in *Mobile*). Needs foundation 2.5.
 

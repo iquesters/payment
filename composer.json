@@ -106,6 +106,14 @@
       "providers": [
         "Iquesters\\Payment\\PaymentServiceProvider"
       ]
+    },
+    "platform": {
+      "api": {
+        "prefix": "payment",
+        "versions": {
+          "v1": "routes/api.v1.php"
+        }
+      }
     }
   }
 }

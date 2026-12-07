@@ -1,0 +1,206 @@
+<?php
+
+namespace Iquesters\Payment\Http\Controllers\Api;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Controller;
+use Iquesters\Commerce\Models\Order;
+use Iquesters\Commerce\Services\OrderService;
+use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\System\Http\ApiResponse;
+use Iquesters\Payment\Enums\Module;
+use Iquesters\Payment\Http\Controllers\MyPaymentsController;
+use Iquesters\Payment\Models\Payment;
+use Iquesters\Payment\Models\PaymentMethod;
+use Iquesters\Payment\Services\PaymentService;
+use Iquesters\Payment\Support\ProofFields;
+use Iquesters\Payment\Support\UpiLink;
+
+/**
+ * "My payments" for the apps (/api/payment/v1/me/payments): the signed-in person's own
+ * orders, for any organisation (event passes, memberships, donations), and paying one
+ * by UPI: go on to pay (the order is fixed from then), then send the transaction ID
+ * (and a screenshot when the organisation wants one). The same rules as the website's
+ * My payments and pay page (MyPaymentsController, PayController). Times are UTC (ISO 8601).
+ */
+class MyPaymentsApiController extends Controller
+{
+    public const PER_PAGE = 20;
+
+    public function __construct(private PaymentService $payments) {}
+
+    /** ?status=pending|paid, ?page, ?per_page. Things to pay first, then the newest. */
+    public function index(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'status' => ['nullable', 'in:pending,paid'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
+        ]);
+        $query = $this->mine($request)->with(['organisation:id,name', 'lines:id,order_id,description,quantity,product_type']);
+        if (($filters['status'] ?? null) === 'paid') {
+            $query->where('status', Order::STATUS_PAID);
+        } elseif (($filters['status'] ?? null) === 'pending') {
+            $query->whereIn('status', self::OPEN);
+        }
+        $page = $query
+            ->orderByRaw('case when status in (?, ?) then 0 else 1 end', [Order::STATUS_AWAITING_PAYMENT, Order::STATUS_REJECTED])
+            ->latest('id')
+            ->paginate((int) ($filters['per_page'] ?? self::PER_PAGE), ['*'], 'page', (int) ($filters['page'] ?? 1));
+
+        return ApiResponse::paginated(
+            $page->getCollection()->map(fn (Order $o) => $this->card($o))->all(),
+            $page->total(), $page->perPage(), $page->currentPage(), 'Payments.'
+        );
+    }
+
+    /** One order: its items, the payments sent for it, and how to pay it (when it is still to pay). */
+    public function show(Request $request, string $uid): JsonResponse
+    {
+        $order = $this->find($request, $uid);
+        if (! $order) {
+            return ApiResponse::notFound('Payment not found.');
+        }
+
+        return ApiResponse::success($this->detail($order), 'Payment.');
+    }
+
+    /** "Continue to payment": the order can't change from now on; then pay by UPI and send the details. */
+    public function start(Request $request, string $uid): JsonResponse
+    {
+        $order = $this->find($request, $uid);
+        if (! $order) {
+            return ApiResponse::notFound('Payment not found.');
+        }
+        if (! $order->isPayable()) {
+            return $this->refuse('This order is '.strtolower($order->statusLabel()).'.');
+        }
+        app(OrderService::class)->startPayment($order, (int) $request->user()->getAuthIdentifier());
+
+        return ApiResponse::success($this->detail($order->fresh()), 'Now pay by UPI, then send the details.');
+    }
+
+    /** The payment's details: utr (transaction ID), proof (screenshot, multipart), paid_on. As the organisation asks. */
+    public function proof(Request $request, string $uid): JsonResponse
+    {
+        $order = $this->find($request, $uid);
+        if (! $order) {
+            return ApiResponse::notFound('Payment not found.');
+        }
+        $fields = ProofFields::for((int) $order->organisation_id);
+        if ($fields['utr'] === ProofFields::HIDDEN) {
+            $request->request->remove('utr');
+        }
+        $request->validate([
+            'utr' => [$fields['utr'] === ProofFields::REQUIRED ? 'required' : 'nullable', 'string', 'max:32', 'regex:/^[A-Za-z0-9 -]{6,32}$/'],
+            'proof' => [$fields['proof'] === ProofFields::REQUIRED ? 'required' : 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:'.(int) ConfProvider::from(Module::PAYMENT)->proof_max_kb],
+            'paid_on' => ['nullable', 'date', 'before_or_equal:today'],
+        ], ['utr.regex' => 'Enter the transaction ID as shown in your UPI app (letters and numbers).']);
+
+        try {
+            $this->payments->submitProof($order, (int) $request->user()->getAuthIdentifier(), (string) $request->input('utr'), $request->file('proof'), $request->input('paid_on'));
+        } catch (\DomainException $e) {
+            return $this->refuse($e->getMessage(), 'utr');
+        }
+
+        return ApiResponse::success($this->detail($order->fresh()), 'Thank you. Your payment details were sent; the organisers will verify them.');
+    }
+
+    /** Waiting for the person: to pay, or to pay again after a payment wasn't accepted. */
+    private const OPEN = [Order::STATUS_AWAITING_PAYMENT, Order::STATUS_UNDER_REVIEW, Order::STATUS_REJECTED];
+
+    /** The person's own orders (bought by them), cancelled left out. */
+    private function mine(Request $request): Builder
+    {
+        return Order::query()
+            ->where('user_id', (int) $request->user()->getAuthIdentifier())
+            ->where('status', '!=', Order::STATUS_CANCELLED);
+    }
+
+    private function find(Request $request, string $uid): ?Order
+    {
+        return $this->mine($request)->where('uid', $uid)->with(['organisation', 'lines'])->first();
+    }
+
+    private function card(Order $order): array
+    {
+        $toPay = in_array($order->status, [Order::STATUS_AWAITING_PAYMENT, Order::STATUS_REJECTED], true);
+
+        return [
+            'uid' => $order->uid,
+            'reference' => $order->reference,
+            // An event's order: the event's name (its items list the passes); else as My payments says it.
+            'what' => MyPaymentsController::kindOf($order) === 'event' && $order->notes ? (string) $order->notes : MyPaymentsController::what($order),
+            'kind' => MyPaymentsController::kindOf($order),
+            'organisation' => $order->organisation?->name,
+            'amount' => (float) $order->total,
+            'currency' => $order->currency ?: 'INR',
+            'amount_label' => self::money((float) $order->total, $order->currency),
+            'status' => $order->status,
+            'status_label' => match (true) {
+                $order->status === Order::STATUS_UNDER_REVIEW => 'Being checked',
+                $order->status === Order::STATUS_REJECTED => 'Not accepted, pay again',
+                $toPay => 'To pay',
+                default => $order->statusLabel(),
+            },
+            'to_pay' => $toPay,
+            'created_at' => self::utc($order->created_at),
+            'paid_at' => self::utc($order->paid_at),
+        ];
+    }
+
+    private function detail(Order $order): array
+    {
+        $method = $order->isPayable() ? PaymentMethod::upiFor($order->organisation_id) : null;
+        $upi = $method && $method->setting('upi_id') ? UpiLink::for($method, $order) : null;
+        $fields = ProofFields::for((int) $order->organisation_id);
+
+        return $this->card($order) + [
+            'items' => $order->groupedLines()->map(fn (array $l) => [
+                'description' => $l['description'],
+                'quantity' => $l['quantity'],
+                'total' => $l['total'],
+                'total_label' => self::money($l['total'], $order->currency),
+            ])->values()->all(),
+            'payments' => Payment::query()->where('order_id', $order->id)->latest('id')->get()->map(fn (Payment $p) => [
+                'uid' => $p->uid,
+                'amount_label' => self::money((float) $p->amount, $p->currency),
+                'utr' => $p->utr,
+                'status' => $p->status,
+                'status_label' => $p->statusLabel(),
+                'reason' => $p->status === Payment::STATUS_REJECTED ? $p->reason : null,
+                'sent_at' => self::utc($p->created_at),
+            ])->all(),
+            // Still to pay: whether it may change first (then "Continue to payment" fixes it), and the UPI details.
+            'can_pay' => $order->isPayable(),
+            'changeable' => $order->isChangeable(),
+            'upi' => $upi ? [
+                'link' => $upi,
+                'upi_id' => UpiLink::normalise($method->setting('upi_id')),
+                'payee' => trim((string) $method->setting('payee_name')) ?: $order->organisation?->name,
+            ] : null,
+            'proof_fields' => ['utr' => $fields['utr'], 'screenshot' => $fields['proof']],
+            'proof_instruction' => ProofFields::instruction($fields),
+            'refund_policy' => (string) $order->organisation?->getMetaValue('refund_policy') ?: null,
+            // The website's pay page (changing the order, or paying there).
+            'pay_url' => route('payment.pay', $order->uid),
+        ];
+    }
+
+    private function refuse(string $message, ?string $field = null): JsonResponse
+    {
+        return ApiResponse::validationError($field ? [$field => [$message]] : [], $message);
+    }
+
+    private static function money(float $amount, ?string $currency): string
+    {
+        return ($currency === 'INR' || ! $currency ? '₹' : $currency.' ').(floor($amount) == $amount ? number_format($amount) : number_format($amount, 2));
+    }
+
+    private static function utc(?\DateTimeInterface $at): ?string
+    {
+        return $at ? \Illuminate\Support\Carbon::instance($at)->utc()->format('Y-m-d\TH:i:s\Z') : null;
+    }
+}

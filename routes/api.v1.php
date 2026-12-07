@@ -1,0 +1,25 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Payment API v1  →  /api/payment/v1/...
+|--------------------------------------------------------------------------
+| Loaded by foundation's ModuleApi (declared in composer.json extra.platform.api),
+| which adds the /api/payment/v1 prefix, the api middleware, the rate limit and the
+| "api.payment.v1." name prefix.
+|
+| My payments for the apps (Http\Controllers\Api\MyPaymentsApiController): the signed-in
+| person's own orders, and paying one by UPI. Apps send a Bearer token (Sanctum).
+*/
+
+use Illuminate\Support\Facades\Route;
+use Iquesters\Payment\Http\Controllers\Api\MyPaymentsApiController;
+
+$ulid = '[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}';
+
+Route::middleware('auth:sanctum')->prefix('me')->name('me.')->group(function () use ($ulid) {
+    Route::get('payments', [MyPaymentsApiController::class, 'index'])->name('payments.index');
+    Route::get('payments/{uid}', [MyPaymentsApiController::class, 'show'])->where('uid', $ulid)->name('payments.show');
+    Route::post('payments/{uid}/start', [MyPaymentsApiController::class, 'start'])->where('uid', $ulid)->middleware('throttle:20,1')->name('payments.start');
+    Route::post('payments/{uid}/proof', [MyPaymentsApiController::class, 'proof'])->where('uid', $ulid)->middleware('throttle:10,1')->name('payments.proof');
+});
