@@ -13,6 +13,7 @@
 */
 
 use Illuminate\Support\Facades\Route;
+use Iquesters\Payment\Http\Controllers\Api\DonateApiController;
 use Iquesters\Payment\Http\Controllers\Api\MyPaymentsApiController;
 
 $ulid = '[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}';
@@ -22,4 +23,8 @@ Route::middleware('auth:sanctum')->prefix('me')->name('me.')->group(function () 
     Route::get('payments/{uid}', [MyPaymentsApiController::class, 'show'])->where('uid', $ulid)->name('payments.show');
     Route::post('payments/{uid}/start', [MyPaymentsApiController::class, 'start'])->where('uid', $ulid)->middleware('throttle:20,1')->name('payments.start');
     Route::post('payments/{uid}/proof', [MyPaymentsApiController::class, 'proof'])->where('uid', $ulid)->middleware('throttle:10,1')->name('payments.proof');
+
+    // Giving to an organisation (its public page's Donate): the form, then the order to pay.
+    Route::get('donate/{uid}', [DonateApiController::class, 'form'])->where('uid', $ulid)->name('donate.form');
+    Route::post('donate/{uid}', [DonateApiController::class, 'give'])->where('uid', $ulid)->middleware('throttle:10,1')->name('donate');
 });

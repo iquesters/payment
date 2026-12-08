@@ -62,3 +62,12 @@ After adding or changing routes on a server that caches routes, run `php artisan
 
 - `payment_methods`: per organisation and kind (`upi_manual`, `cash`), `settings` JSON (`upi_id`, `payee_name`, `instructions`), `is_active`.
 - `payments`: order, kind, amount, UTR, paid on, proof file, status (`submitted`, `verified`, `rejected`), note / reason, who sent and who verified.
+
+## Donate (apps)
+
+| | |
+|---|---|
+| `GET /me/donate/{organisation uid}?amount=&order=` | `{organisation, label, may_give, reason, form: {fields, submit_label}, values}`: the website's donate form and its prefill. 404 when the organisation takes no donations. |
+| `POST /me/donate/{organisation uid}` | The filled form (`donation_choice`, `amount` for Other, `name`, `phone_code`, `phone`, `gender`, `address`; `order` to change one). Answers `{order_uid, reference, total, message}`; pay it with `/me/payments/{order_uid}`. 422 with `errors` by field. |
+
+Both use `Support\DonationOrders`, as the website's `DonationController` does.
