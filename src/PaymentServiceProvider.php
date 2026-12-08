@@ -2,6 +2,7 @@
 
 namespace Iquesters\Payment;
 
+use Iquesters\Foundation\Support\PublicSite;
 use Iquesters\Foundation\System\Providers\BaseServiceProvider;
 
 class PaymentServiceProvider extends BaseServiceProvider
@@ -21,7 +22,7 @@ class PaymentServiceProvider extends BaseServiceProvider
             $page = app(\Iquesters\Organisation\Support\PublicPage::class);
             $page->action('donate', fn ($organisation, $user) => \Iquesters\Payment\Support\Donations::product($organisation) ? [
                 'label' => \Iquesters\Payment\Support\Donations::label(),
-                'url' => route('payment.donate', $organisation->uid),
+                'url' => PublicSite::route('payment.donate', $organisation->uid),
                 'icon' => 'fa-heart',
                 'variant' => 'outline',
                 'note' => $user ? null : 'Sign in to give.',
@@ -30,7 +31,7 @@ class PaymentServiceProvider extends BaseServiceProvider
 
         // The pay page's "Change donation" (until they go on to pay): the donate form, filled in.
         \Iquesters\Payment\Support\OrderChangeLinks::register(\Iquesters\Payment\Support\Donations::SOURCE, fn ($order) => $order->organisation
-            ? route('payment.donate', ['uid' => $order->organisation->uid, 'order' => $order->uid])
+            ? PublicSite::route('payment.donate', ['uid' => $order->organisation->uid, 'order' => $order->uid])
             : null, 'Change donation');
 
         // The Payments list's rows (resources/views/records/payment/summary): only with

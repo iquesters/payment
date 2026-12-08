@@ -2,6 +2,7 @@
 
 namespace Iquesters\Payment\Support;
 
+use Iquesters\Foundation\Support\PublicSite;
 use Illuminate\Support\Facades\Route;
 use Iquesters\Payment\Models\Payment;
 
@@ -145,7 +146,7 @@ With gratitude,
             'reference' => $order->reference,
             'amount' => $money,
             'for' => (string) ($order->notes ?? ''),
-            'pay_url' => Route::has('payment.pay') ? route('payment.pay', $order->uid) : '',
+            'pay_url' => Route::has('payment.pay') ? PublicSite::route('payment.pay', $order->uid) : '',
         ] + $extra, $subject);
     }
 }

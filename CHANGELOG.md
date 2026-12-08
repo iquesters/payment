@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Setting `public_pages`** (on by default): off, the pay page (`/pay/{uid}`), Donate (`/donate/{uid}`) and my payments go to the public site (foundation `public_site_url`) at the same path; checking payments and screenshots stay. *Donate* buttons, `pay_url` in the API and the links in emails point to the public site. Needs foundation 2.6.
 - **Donate from the apps** (`/api/payment/v1/me/donate/{organisation uid}`, Bearer token): `GET` the website's donate form (form schema) filled in, `may_give` (a verified email or phone) and its reason; `POST` makes the donation order (`order_uid`, to pay with `/me/payments/{order_uid}`); with `order` it changes a donation not yet gone on to pay (the same order). The website's `/donate/{uid}` and the API share `Support\DonationOrders` (prefill, rules, the order).
 - **My payments API for the apps** (`/api/payment/v1/me/payments`, Bearer token): the person's own orders for any organisation, things to pay first (`status=pending|paid`); one order with its items, the payments sent and how to pay it (UPI link with the exact amount and reference, what the organisation asks for); `POST …/{uid}/start` (Continue to payment) and `POST …/{uid}/proof` (the transaction ID, optionally a screenshot). Same rules as the website's My payments and pay page. The module now declares its API in `composer.json` (`extra.platform.api`). See `docs/developer/payments.md`.
 

@@ -2,6 +2,7 @@
 
 namespace Iquesters\Payment\Http\Controllers\Api;
 
+use Iquesters\Foundation\Support\PublicSite;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -185,7 +186,7 @@ class MyPaymentsApiController extends Controller
             'proof_instruction' => ProofFields::instruction($fields),
             'refund_policy' => (string) $order->organisation?->getMetaValue('refund_policy') ?: null,
             // The website's pay page (changing the order, or paying there).
-            'pay_url' => route('payment.pay', $order->uid),
+            'pay_url' => PublicSite::route('payment.pay', $order->uid),
         ];
     }
 
