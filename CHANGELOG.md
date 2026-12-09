@@ -5,7 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Merging accounts (foundation `AccountLifecycle`, `Support\AccountData`): payments sent or checked move to the kept account. Deleting one keeps its payments as they are.
+- **Setting `public_pages`** (on by default): off, the pay page (`/pay/{uid}`), Donate (`/donate/{uid}`) and my payments go to the public site (foundation `public_site_url`) at the same path; checking payments and screenshots stay. *Donate* buttons, `pay_url` in the API and the links in emails point to the public site. Needs foundation 2.6.
+- **Donate from the apps** (`/api/payment/v1/me/donate/{organisation uid}`, Bearer token): `GET` the website's donate form (form schema) filled in, `may_give` (a verified email or phone) and its reason; `POST` makes the donation order (`order_uid`, to pay with `/me/payments/{order_uid}`); with `order` it changes a donation not yet gone on to pay (the same order). The website's `/donate/{uid}` and the API share `Support\DonationOrders` (prefill, rules, the order).
+- **My payments API for the apps** (`/api/payment/v1/me/payments`, Bearer token): the person's own orders for any organisation, things to pay first (`status=pending|paid`); one order with its items, the payments sent and how to pay it (UPI link with the exact amount and reference, what the organisation asks for); `POST …/{uid}/start` (Continue to payment) and `POST …/{uid}/proof` (the transaction ID, optionally a screenshot). Same rules as the website's My payments and pay page. The module now declares its API in `composer.json` (`extra.platform.api`). See `docs/developer/payments.md`.
+
 ### Changed
+- **Payment and payment method uids are UUIDv7.** New rows get a UUIDv7 (`Uid::make()`, needs foundation with `Support\Uid`). The migration `2026_12_09_000002_…_uids_to_uuid7` converts the rows there are: each old ULID becomes its UUIDv7 by a fixed rule (the same 128 bits with the version and variant set, so the time order is kept) and is kept in a new `legacy_uid` column; `uid` becomes 36 characters wide. Nothing is deleted and it can run again. Old links and API calls with ULIDs keep working: the routes take both (`Uid::PATTERN`) and foundation's `ConvertLegacyUids` sends a page to its new address (301) or converts the call in place. Screenshots keep their folders.
 - **Donate prefills the mobile only when it is the person's own**: verified (they signed in with it by code) or saved by them in Settings (foundation `PersonPhone`); a number an admin typed is left for them to type. The country code and number are read right however the number was stored (`+919800000001` was put whole in *Mobile*). Needs foundation 2.5.
 
 ## [1.5.2] – 2026-12-02

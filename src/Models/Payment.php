@@ -4,9 +4,9 @@ namespace Iquesters\Payment\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Str;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Organisation\Models\Organisation;
+use Iquesters\Foundation\Support\Uid;
 
 /**
  * A payment made for an order: its amount, the UPI transaction ID (UTR) and
@@ -44,7 +44,7 @@ class Payment extends Model
     protected static function booted(): void
     {
         static::creating(function (self $payment) {
-            $payment->uid ??= (string) Str::ulid();
+            $payment->uid ??= Uid::make();
             $payment->status ??= self::STATUS_SUBMITTED;
         });
     }
