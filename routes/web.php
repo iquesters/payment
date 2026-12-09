@@ -6,8 +6,9 @@ use Iquesters\Payment\Http\Controllers\MyPaymentsController;
 use Iquesters\Payment\Http\Controllers\PayController;
 use Iquesters\Payment\Http\Controllers\PaymentAdminController;
 use Iquesters\Payment\Http\Controllers\PaymentSettingsController;
+use Iquesters\Foundation\Support\Uid;
 
-$ulid = '[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}';
+$ulid = Uid::PATTERN;
 
 Route::middleware(['web', 'auth'])->group(function () use ($ulid) {
     // Attendee pages: off with the payment setting public_pages (then they go to the public site).

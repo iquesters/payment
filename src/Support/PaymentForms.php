@@ -4,8 +4,8 @@ namespace Iquesters\Payment\Support;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 use Iquesters\Payment\Models\PaymentMethod;
+use Iquesters\Foundation\Support\Uid;
 
 /** The payment module's form schemas (payment:seed rebuilds them). */
 class PaymentForms
@@ -234,7 +234,7 @@ class PaymentForms
 
         $existing = DB::table('form_schemas')->where('slug', $slug)->first(['uid', 'created_at']);
         DB::table('form_schemas')->updateOrInsert(['slug' => $slug], [
-            'uid' => $existing->uid ?? (string) Str::ulid(),
+            'uid' => $existing->uid ?? Uid::make(),
             'name' => $name,
             'description' => "Payment module form ({$slug}); payment:seed rebuilds it",
             'schema' => json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),

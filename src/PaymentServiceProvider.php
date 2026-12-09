@@ -14,6 +14,9 @@ class PaymentServiceProvider extends BaseServiceProvider
     {
         parent::boot();
 
+        // Uids are UUIDv7 now (foundation Support\Uid): old links with their ULIDs still work.
+        \Iquesters\Foundation\Support\Uid::acceptLegacyFor('Iquesters\\Payment\\Http\\Controllers');
+
         // Its messages (payment details received, confirmed, not accepted), when notifications is installed.
         \Iquesters\Payment\Support\PaymentNotifications::register();
 

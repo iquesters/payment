@@ -4,8 +4,8 @@ namespace Iquesters\Payment\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Str;
 use Iquesters\Organisation\Models\Organisation;
+use Iquesters\Foundation\Support\Uid;
 
 /** How an organisation takes money: UPI to its UPI ID (shown as a QR), cash… */
 class PaymentMethod extends Model
@@ -24,7 +24,7 @@ class PaymentMethod extends Model
 
     protected static function booted(): void
     {
-        static::creating(fn (self $method) => $method->uid ??= (string) Str::ulid());
+        static::creating(fn (self $method) => $method->uid ??= Uid::make());
     }
 
     public function organisation(): BelongsTo

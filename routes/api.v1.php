@@ -15,8 +15,9 @@
 use Illuminate\Support\Facades\Route;
 use Iquesters\Payment\Http\Controllers\Api\DonateApiController;
 use Iquesters\Payment\Http\Controllers\Api\MyPaymentsApiController;
+use Iquesters\Foundation\Support\Uid;
 
-$ulid = '[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}';
+$ulid = Uid::PATTERN;
 
 Route::middleware('auth:sanctum')->prefix('me')->name('me.')->group(function () use ($ulid) {
     Route::get('payments', [MyPaymentsApiController::class, 'index'])->name('payments.index');
