@@ -32,6 +32,41 @@ class PaymentConf extends BaseConf
      */
     protected string $donation_label;
 
+    /*
+     * Online payments (Razorpay): the operator's own account collects for every
+     * organisation that turns them on; each organisation's money is kept in the
+     * ledger and it asks for withdrawals. Super-admins set these at
+     * /payment/online. Secrets (names with "secret") are stored encrypted.
+     */
+    protected bool $razorpay_enabled;
+
+    protected string $razorpay_key_id;
+
+    protected string $razorpay_key_secret;
+
+    protected string $razorpay_webhook_secret;
+
+    /** The gateway's fee, % of the amount charged (an estimate until it says the real one). */
+    protected float $gateway_fee_percent;
+
+    /** The operator's own fee, % of the order. */
+    protected float $platform_fee_percent;
+
+    /** GST on both fees, %. */
+    protected float $fee_gst_percent;
+
+    /** Who pays the fees unless the organisation's settings say: organiser (taken from its money) or payer (added to what they pay). */
+    protected string $fee_bearer;
+
+    /** Days until money collected can be withdrawn: after it was paid and, for an event, after it is over. */
+    protected int $withdrawal_hold_days;
+
+    /** Hours withdrawals wait after an organisation's bank details change. */
+    protected int $payout_pause_hours;
+
+    /** Smallest withdrawal. */
+    protected float $withdrawal_min;
+
     protected function prepareDefault(BaseConf $default_values)
     {
         $default_values->public_pages = true;
@@ -39,6 +74,17 @@ class PaymentConf extends BaseConf
         $default_values->require_proof_file = true;
         $default_values->proof_max_kb = 5120;
         $default_values->donation_label = 'Donate';
+        $default_values->razorpay_enabled = false;
+        $default_values->razorpay_key_id = '';
+        $default_values->razorpay_key_secret = '';
+        $default_values->razorpay_webhook_secret = '';
+        $default_values->gateway_fee_percent = 2.0;
+        $default_values->platform_fee_percent = 0.0;
+        $default_values->fee_gst_percent = 18.0;
+        $default_values->fee_bearer = 'organiser';
+        $default_values->withdrawal_hold_days = 3;
+        $default_values->payout_pause_hours = 48;
+        $default_values->withdrawal_min = 100.0;
     }
 
     protected function rules(): array
@@ -49,6 +95,17 @@ class PaymentConf extends BaseConf
             'require_proof_file' => 'boolean',
             'proof_max_kb' => 'integer|between:100,20480',
             'donation_label' => 'string|min:2|max:30',
+            'razorpay_enabled' => 'boolean',
+            'razorpay_key_id' => 'nullable|string|max:100',
+            'razorpay_key_secret' => 'nullable|string|max:200',
+            'razorpay_webhook_secret' => 'nullable|string|max:200',
+            'gateway_fee_percent' => 'numeric|between:0,20',
+            'platform_fee_percent' => 'numeric|between:0,30',
+            'fee_gst_percent' => 'numeric|between:0,40',
+            'fee_bearer' => 'in:organiser,payer',
+            'withdrawal_hold_days' => 'integer|between:0,60',
+            'payout_pause_hours' => 'integer|between:0,336',
+            'withdrawal_min' => 'numeric|between:0,1000000',
         ];
     }
 }

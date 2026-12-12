@@ -56,6 +56,9 @@
         <div class="card border-0 shadow-sm">
             <div class="card-body small">
                 <p class="mb-0"><i class="fas fa-circle-check text-success me-1"></i>Paid. Thank you!</p>
+                @if ($receiptUrl)
+                    <a href="{{ $receiptUrl }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary mt-2"><i class="fas fa-file-invoice me-1"></i>Receipt</a>
+                @endif
             </div>
         </div>
     @elseif ($order->status === \Iquesters\Commerce\Models\Order::STATUS_UNDER_REVIEW)
@@ -102,7 +105,19 @@
                     </style>
                 </div>
             </div>
-        @elseif ($upiLink)
+        @elseif ($online || $upiLink)
+            @if ($online)
+                {{-- Online (Razorpay): confirmed at once, nothing to send. --}}
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body">
+                        <h6 class="fs-6 mb-1">Pay online</h6>
+                        <p class="small text-muted mb-3">UPI, card or net banking on Razorpay's secure page. Confirmed at once; nothing to send.@if ($online['payer_fee'] > 0) Includes a payment fee of {{ $money($online['payer_fee']) }}.@endif</p>
+                        <a href="{{ $online['url'] }}" class="btn btn-primary"><i class="fas fa-lock me-1"></i>Pay {{ $money($online['charge']) }}</a>
+                    </div>
+                </div>
+            @endif
+            @if ($upiLink)
+            @if ($online)<div class="small text-muted text-center">or pay by UPI yourself and send the details</div>@endif
             {{-- Step 1: pay by UPI --}}
             <div class="card border-0 shadow-sm">
                 <div class="card-body">
@@ -144,6 +159,7 @@
                     @include('userinterface::components.form', ['id' => $formId, 'entity_uid' => $order->uid, 'formData' => json_encode(['paid_on' => now()->toDateString()])])
                 </div>
             </div>
+            @endif
         @else
             <div class="card border-0 shadow-sm">
                 <div class="card-body small">
@@ -164,7 +180,7 @@
                 <ul class="list-unstyled mb-0">
                     @foreach ($payments as $payment)
                         <li class="py-1 border-top d-flex flex-wrap justify-content-between gap-2">
-                            <span>{{ \Iquesters\Foundation\Support\LocalTime::show($payment->created_at, 'datetime') }} · {{ $payment->kind === \Iquesters\Payment\Models\PaymentMethod::KIND_CASH ? 'Cash' : 'UPI' }}@if ($payment->utr) · UTR <span class="font-monospace">{{ $payment->utr }}</span>@endif</span>
+                            <span>{{ \Iquesters\Foundation\Support\LocalTime::show($payment->created_at, 'datetime') }} · {{ $payment->kindLabel() }}@if ($payment->utr) · {{ $payment->kind === \Iquesters\Payment\Models\PaymentMethod::KIND_RAZORPAY ? 'ID' : 'UTR' }} <span class="font-monospace">{{ $payment->utr }}</span>@endif</span>
                             <span>{{ $money($payment->amount) }} · {{ $payment->statusLabel() }}</span>
                         </li>
                     @endforeach

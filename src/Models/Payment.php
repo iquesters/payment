@@ -69,6 +69,18 @@ class Payment extends Model
         return self::LABELS[$this->status] ?? ucfirst((string) $this->status);
     }
 
+    /** How it was paid: "UPI", "Cash", "Online". */
+    public function kindLabel(): string
+    {
+        return PaymentMethod::kindLabel($this->kind);
+    }
+
+    /** The gateway's record of it (online payments only). */
+    public function gatewayOrder(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(GatewayOrder::class);
+    }
+
     public function isImage(): bool
     {
         return str_starts_with((string) $this->proof_mime, 'image/');

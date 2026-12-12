@@ -5,6 +5,8 @@ namespace Iquesters\Payment\Support;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Iquesters\Payment\Models\PaymentMethod;
+use Iquesters\Payment\Models\PayoutAccount;
+use Iquesters\Payment\Services\FeeCalculator;
 use Iquesters\Foundation\Support\Uid;
 
 /** The payment module's form schemas (payment:seed rebuilds them). */
@@ -21,6 +23,19 @@ class PaymentForms
 
     public const SETTINGS = 'payment-settings';
 
+    /** Super-admins: online payments (Razorpay) for the whole site. */
+    public const ONLINE = 'payment-online';
+
+    /** Where an organisation's withdrawals are sent ({uid} = the organisation). */
+    public const PAYOUT = 'payment-payout';
+
+    public const WITHDRAW = 'payment-withdraw';
+
+    public const WITHDRAWAL_CANCEL = 'payment-withdrawal-cancel';
+
+    /** Super-admins: a withdrawal sent or refused ({uid} = the withdrawal). */
+    public const WITHDRAWAL_DECISION = 'payment-withdrawal-decision';
+
     public static function syncAll(): void
     {
         self::upsert(self::PROOF, 'Payment details', self::proof());
@@ -28,6 +43,11 @@ class PaymentForms
         self::upsert(self::DECISION, 'Verify a payment', self::decision());
         self::upsert(self::MARK_PAID, 'Record a payment', self::markPaid());
         self::upsert(self::SETTINGS, 'Payment settings', self::settings());
+        self::upsert(self::ONLINE, 'Online payments', self::online());
+        self::upsert(self::PAYOUT, 'Where to send the money', self::payout());
+        self::upsert(self::WITHDRAW, 'Withdraw money', self::withdraw());
+        self::upsert(self::WITHDRAWAL_CANCEL, 'Cancel a withdrawal', self::withdrawalCancel());
+        self::upsert(self::WITHDRAWAL_DECISION, 'Pay a withdrawal', self::withdrawalDecision());
     }
 
     /** An organisation's payment-details form (its choices: UTR required / optional / not asked; screenshot required / optional). */
@@ -210,6 +230,12 @@ class PaymentForms
             'defaultFieldSize' => 'auto',
             'modes' => ['view' => ['allowDelete' => false], 'edit' => ['allowDelete' => false]],
             'fields' => [
+                ['id' => 'online', 'type' => 'section', 'label' => 'Online payments (Razorpay)', 'description' => 'People pay by UPI, card or net banking on a secure page and are confirmed at once; nobody checks screenshots. The money is kept for you under Money, where you ask for it.'],
+                ['id' => 'online_enabled', 'label' => 'Take payments online', 'type' => 'checkbox'],
+                ['id' => 'fee_bearer', 'label' => 'Who pays the online payment fee', 'type' => 'select', 'default' => '', 'options' => [
+                    ['value' => '', 'label' => 'As set for the whole site'],
+                    ...self::choices(FeeCalculator::BEARERS),
+                ], 'showWhen' => ['field' => 'online_enabled', 'equals' => true]],
                 ['id' => 'upi', 'type' => 'section', 'label' => 'UPI', 'description' => 'People pay by scanning a QR with the exact amount and the order reference. A person\'s UPI ID is fine until the organisation\'s bank account is ready.'],
                 ['id' => 'upi_enabled', 'label' => 'Take payments by UPI', 'type' => 'checkbox'],
                 ['id' => 'upi_id', 'label' => 'UPI ID', 'type' => 'text', 'maxLength' => 256, 'placeholder' => 'e.g. name@okaxis or 9876543210@ybl'],
@@ -222,6 +248,118 @@ class PaymentForms
                 ['id' => 'cash_enabled', 'label' => 'Take cash', 'type' => 'checkbox'],
                 ['id' => 'policy', 'type' => 'section', 'label' => 'Refund policy', 'description' => 'Shown on the pay page.'],
                 ['id' => 'refund_policy', 'label' => 'Refund and cancellation policy', 'type' => 'textarea', 'rows' => 4, 'maxLength' => 5000],
+                ['id' => 'receipts', 'type' => 'section', 'label' => 'Receipts', 'description' => 'On the receipt of every paid order. Fill in the GST rate only if the organisation charges GST: receipts then become tax invoices, with the GST taken as included in the prices (donations have none). Check with your accountant first.'],
+                ['id' => 'receipt_name', 'label' => 'Name on the receipt', 'type' => 'text', 'maxLength' => 255, 'helperText' => 'Empty: the organisation\'s name.'],
+                ['id' => 'receipt_gstin', 'label' => 'GSTIN', 'type' => 'text', 'maxLength' => 15, 'placeholder' => 'e.g. 19ABCDE1234F1Z5'],
+                ['id' => 'receipt_address', 'label' => 'Address on the receipt', 'type' => 'textarea', 'rows' => 2, 'maxLength' => 500],
+                ['id' => 'receipt_gst_rate', 'label' => 'GST rate, %', 'type' => 'number', 'min' => 0, 'max' => 40, 'step' => '0.01', 'helperText' => 'Empty: no GST.'],
+                ['id' => 'receipt_sac', 'label' => 'SAC code', 'type' => 'text', 'maxLength' => 12],
+            ],
+        ];
+    }
+
+    /** Super-admins: the site's Razorpay account, the fees and the withdrawals. Secrets are never sent to the browser. */
+    public static function online(): array
+    {
+        return [
+            'endpoint' => '/payment/online',
+            'method' => 'PUT',
+            'submitButtonLabel' => 'Save',
+            'defaultFieldSize' => 'auto',
+            'modes' => ['view' => ['allowDelete' => false], 'edit' => ['allowDelete' => false]],
+            'fields' => [
+                ['id' => 'account', 'type' => 'section', 'label' => 'Razorpay account', 'description' => 'Every organisation that turns online payments on is paid through this account. Keys: Razorpay dashboard, Account & Settings, API keys.'],
+                ['id' => 'razorpay_enabled', 'label' => 'Razorpay on', 'type' => 'checkbox', 'helperText' => 'Off: nobody can pay online; manual UPI and cash go on as they are.'],
+                ['id' => 'razorpay_key_id', 'label' => 'Key ID', 'type' => 'text', 'maxLength' => 100, 'placeholder' => 'rzp_test_… or rzp_live_…'],
+                ['id' => 'razorpay_key_secret', 'label' => 'Key secret', 'type' => 'password', 'maxLength' => 200, 'placeholder' => 'Leave empty to keep the one saved'],
+                ['id' => 'razorpay_webhook_secret', 'label' => 'Webhook secret', 'type' => 'password', 'maxLength' => 200, 'placeholder' => 'Leave empty to keep the one saved'],
+                ['id' => 'fees', 'type' => 'section', 'label' => 'Fees', 'description' => 'Razorpay\'s own figure is used for each payment when it gives one.'],
+                ['id' => 'gateway_fee_percent', 'label' => 'Razorpay fee, %', 'type' => 'number', 'required' => true, 'min' => 0, 'max' => 20, 'step' => '0.01'],
+                ['id' => 'platform_fee_percent', 'label' => 'Our own fee, %', 'type' => 'number', 'required' => true, 'min' => 0, 'max' => 30, 'step' => '0.01'],
+                ['id' => 'fee_gst_percent', 'label' => 'GST on the fees, %', 'type' => 'number', 'required' => true, 'min' => 0, 'max' => 40, 'step' => '0.01'],
+                ['id' => 'fee_bearer', 'label' => 'Who pays the fees', 'type' => 'select', 'required' => true, 'options' => self::choices(FeeCalculator::BEARERS), 'helperText' => 'An organisation can choose for itself in its payment settings.'],
+                ['id' => 'withdrawals', 'type' => 'section', 'label' => 'Withdrawals'],
+                ['id' => 'withdrawal_hold_days', 'label' => 'Days before money can be withdrawn', 'type' => 'number', 'required' => true, 'min' => 0, 'max' => 60, 'helperText' => 'After each payment; for an event, after it is over.'],
+                ['id' => 'payout_pause_hours', 'label' => 'Hours withdrawals wait after bank details change', 'type' => 'number', 'required' => true, 'min' => 0, 'max' => 336],
+                ['id' => 'withdrawal_min', 'label' => 'Smallest withdrawal, ₹', 'type' => 'number', 'required' => true, 'min' => 0, 'step' => '1'],
+            ],
+        ];
+    }
+
+    /** Organisation admins: where their money is sent. The account number saved is never sent back, only its last digits. */
+    public static function payout(): array
+    {
+        $bank = ['showWhen' => ['field' => 'kind', 'equals' => PayoutAccount::KIND_BANK]];
+
+        return [
+            'endpoint' => '/payment/money/{uid}/payout',
+            'method' => 'PUT',
+            'submitButtonLabel' => 'Save',
+            'allowCancel' => false,
+            'defaultFieldSize' => 'auto',
+            'modes' => ['edit' => ['allowCancel' => false, 'allowDelete' => false]],
+            'fields' => [
+                ['id' => 'kind', 'label' => 'Send it to', 'type' => 'radio', 'required' => true, 'default' => PayoutAccount::KIND_BANK, 'options' => [
+                    ['value' => PayoutAccount::KIND_BANK, 'label' => 'A bank account'],
+                    ['value' => PayoutAccount::KIND_UPI, 'label' => 'A UPI ID'],
+                ]],
+                ['id' => 'holder', 'label' => 'Account holder\'s name', 'type' => 'text', 'required' => true, 'maxLength' => 100],
+                ['id' => 'account_number', 'label' => 'Account number', 'type' => 'text', 'required' => true, 'maxLength' => 24] + $bank,
+                ['id' => 'account_number_again', 'label' => 'Account number again', 'type' => 'text', 'required' => true, 'maxLength' => 24] + $bank,
+                ['id' => 'ifsc', 'label' => 'IFSC', 'type' => 'text', 'required' => true, 'maxLength' => 11, 'placeholder' => 'e.g. HDFC0001234'] + $bank,
+                ['id' => 'upi_id', 'label' => 'UPI ID', 'type' => 'text', 'required' => true, 'maxLength' => 256, 'placeholder' => 'e.g. name@okaxis', 'showWhen' => ['field' => 'kind', 'equals' => PayoutAccount::KIND_UPI]],
+            ],
+        ];
+    }
+
+    /** Organisation admins: ask for the money ({uid} = the organisation). */
+    public static function withdraw(): array
+    {
+        return [
+            'endpoint' => '/payment/money/{uid}/withdraw',
+            'method' => 'POST',
+            'submitButtonLabel' => 'Ask for the money',
+            'submittingLabel' => 'Asking',
+            'allowCancel' => false,
+            'disableSnackbar' => true,
+            'defaultFieldSize' => 'auto',
+            'modes' => ['edit' => ['allowCancel' => false, 'allowDelete' => false]],
+            'fields' => [
+                ['id' => 'amount', 'label' => 'Amount, ₹', 'type' => 'number', 'required' => true, 'min' => 1, 'step' => '0.01'],
+                ['id' => 'note', 'label' => 'Note (optional)', 'type' => 'text', 'maxLength' => 500],
+            ],
+        ];
+    }
+
+    public static function withdrawalCancel(): array
+    {
+        return [
+            'endpoint' => '/payment/withdrawals/{uid}/cancel',
+            'method' => 'POST',
+            'submitButtonLabel' => 'Cancel this withdrawal',
+            'allowCancel' => false,
+            'modes' => ['edit' => ['allowCancel' => false, 'allowDelete' => false]],
+            'fields' => [],
+        ];
+    }
+
+    public static function withdrawalDecision(): array
+    {
+        return [
+            'endpoint' => '/payment/withdrawals/{uid}/decision',
+            'method' => 'POST',
+            'submitButtonLabel' => 'Save',
+            'allowCancel' => false,
+            'defaultFieldSize' => 12,
+            'modes' => ['edit' => ['allowCancel' => false, 'allowDelete' => false]],
+            'fields' => [
+                ['id' => 'decision', 'label' => 'Decision', 'type' => 'radio', 'required' => true, 'options' => [
+                    ['value' => 'paid', 'label' => 'Sent: the money has been transferred'],
+                    ['value' => 'reject', 'label' => 'Refuse: the money stays with the organisation\'s balance'],
+                ]],
+                ['id' => 'transfer_reference', 'label' => 'Bank reference (UTR)', 'type' => 'text', 'required' => true, 'maxLength' => 64, 'showWhen' => ['field' => 'decision', 'equals' => 'paid']],
+                ['id' => 'transferred_on', 'label' => 'Sent on', 'type' => 'date', 'showWhen' => ['field' => 'decision', 'equals' => 'paid']],
+                ['id' => 'reason', 'label' => 'Why (the organisation sees it)', 'type' => 'textarea', 'rows' => 2, 'required' => true, 'maxLength' => 1000, 'showWhen' => ['field' => 'decision', 'equals' => 'reject']],
             ],
         ];
     }

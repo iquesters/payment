@@ -14,7 +14,13 @@ class PaymentMethod extends Model
 
     public const KIND_CASH = 'cash';
 
+    /** Online, through the operator's Razorpay account (settings: fee_bearer). */
+    public const KIND_RAZORPAY = 'razorpay';
+
+    /** What an admin can record at the desk. */
     public const KINDS = [self::KIND_UPI, self::KIND_CASH];
+
+    public const KIND_LABELS = [self::KIND_UPI => 'UPI', self::KIND_CASH => 'Cash', self::KIND_RAZORPAY => 'Online'];
 
     protected $table = 'payment_methods';
 
@@ -35,6 +41,17 @@ class PaymentMethod extends Model
     public function setting(string $key, mixed $default = null): mixed
     {
         return ((array) $this->settings)[$key] ?? $default;
+    }
+
+    /** "UPI", "Cash", "Online". */
+    public static function kindLabel(?string $kind): string
+    {
+        return self::KIND_LABELS[$kind] ?? 'UPI';
+    }
+
+    public static function onlineFor(int $organisationId): ?self
+    {
+        return self::query()->where('organisation_id', $organisationId)->where('kind', self::KIND_RAZORPAY)->where('is_active', true)->first();
     }
 
     public static function upiFor(int $organisationId): ?self
