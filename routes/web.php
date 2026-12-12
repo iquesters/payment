@@ -1,14 +1,33 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Iquesters\Foundation\Http\Middleware\EnsureHostAccess;
+use Iquesters\Payment\Http\Controllers\CheckoutController;
 use Iquesters\Payment\Http\Controllers\DonationController;
+use Iquesters\Payment\Http\Controllers\GatewayWebhookController;
+use Iquesters\Payment\Http\Controllers\MoneyController;
 use Iquesters\Payment\Http\Controllers\MyPaymentsController;
+use Iquesters\Payment\Http\Controllers\OnlineSettingsController;
 use Iquesters\Payment\Http\Controllers\PayController;
 use Iquesters\Payment\Http\Controllers\PaymentAdminController;
 use Iquesters\Payment\Http\Controllers\PaymentSettingsController;
+use Iquesters\Payment\Http\Controllers\ReceiptController;
+use Iquesters\Payment\Http\Controllers\WithdrawalController;
 use Iquesters\Foundation\Support\Uid;
 
 $ulid = Uid::PATTERN;
+
+// Razorpay's messages: signed, no session or CSRF (so outside "web").
+Route::post('payment/webhooks/razorpay', [GatewayWebhookController::class, 'razorpay'])->name('payment.webhooks.razorpay');
+
+// Paying online and the receipt: attendees come here from the pay page, the public site and the
+// apps by a signed link, signed in or not, also when this site is for hosts only.
+Route::middleware('web')->withoutMiddleware(EnsureHostAccess::class)->prefix('payment')->name('payment.')->group(function () use ($ulid) {
+    Route::get('checkout/{uid}', [CheckoutController::class, 'show'])->where('uid', $ulid)->middleware(['signed:relative', 'throttle:60,1'])->name('checkout');
+    Route::post('checkout/{uid}/confirm', [CheckoutController::class, 'confirm'])->where('uid', $ulid)->middleware('throttle:30,1')->name('checkout.confirm');
+    Route::get('checkout/{uid}/status', [CheckoutController::class, 'status'])->where('uid', $ulid)->middleware('throttle:120,1')->name('checkout.status');
+    Route::get('receipts/{uid}', [ReceiptController::class, 'show'])->where('uid', $ulid)->name('receipt');
+});
 
 Route::middleware(['web', 'auth'])->group(function () use ($ulid) {
     // Attendee pages: off with the payment setting public_pages (then they go to the public site).
@@ -44,5 +63,21 @@ Route::middleware(['web', 'auth'])->group(function () use ($ulid) {
         Route::get('settings', [PaymentSettingsController::class, 'index'])->name('settings.index');
         Route::get('settings/{uid}', [PaymentSettingsController::class, 'edit'])->where('uid', '[A-Za-z0-9-]+')->name('settings.edit');
         Route::put('settings/{uid}', [PaymentSettingsController::class, 'update'])->where('uid', '[A-Za-z0-9-]+')->name('settings.update');
+
+        // Money: what an organisation collected online, and its withdrawals.
+        Route::get('money', [MoneyController::class, 'index'])->name('money.index');
+        Route::get('money/{uid}', [MoneyController::class, 'show'])->where('uid', $ulid)->name('money.show');
+        Route::get('money/{uid}/data', [MoneyController::class, 'data'])->where('uid', $ulid)->name('money.data');
+        Route::put('money/{uid}/payout', [MoneyController::class, 'payout'])->where('uid', $ulid)->name('money.payout');
+        Route::post('money/{uid}/withdraw', [MoneyController::class, 'withdraw'])->where('uid', $ulid)->middleware('throttle:10,1')->name('money.withdraw');
+        Route::get('withdrawals/data', [WithdrawalController::class, 'data'])->name('withdrawals.data');
+        Route::get('withdrawals/data/{uid}', [WithdrawalController::class, 'record'])->where('uid', $ulid)->name('withdrawals.record');
+        Route::get('withdrawals/{uid}/summary', [WithdrawalController::class, 'summary'])->where('uid', $ulid)->name('withdrawals.summary');
+        Route::post('withdrawals/{uid}/cancel', [WithdrawalController::class, 'cancel'])->where('uid', $ulid)->name('withdrawals.cancel');
+        Route::post('withdrawals/{uid}/decision', [WithdrawalController::class, 'decide'])->where('uid', $ulid)->name('withdrawals.decide');
+
+        // Super-admins (checked in the controller): Razorpay on or off, its keys and the fees (form payment-online).
+        Route::get('online', [OnlineSettingsController::class, 'edit'])->name('online.edit');
+        Route::put('online', [OnlineSettingsController::class, 'update'])->name('online.update');
     });
 });

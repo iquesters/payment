@@ -4,7 +4,14 @@ namespace Iquesters\Payment\Support;
 
 use Iquesters\Foundation\Support\PublicSite;
 use Illuminate\Support\Facades\Route;
+use Iquesters\Foundation\Support\LocalTime;
+use Iquesters\Foundation\Support\UserModel;
+use Iquesters\Organisation\Models\Organisation;
+use Iquesters\Organisation\Models\OrganisationUserRole;
+use Iquesters\Organisation\Support\OrganisationRoles;
 use Iquesters\Payment\Models\Payment;
+use Iquesters\Payment\Models\PayoutAccount;
+use Iquesters\Payment\Models\Withdrawal;
 
 /**
  * The messages the payment module sends, when iquesters/notifications is
@@ -92,6 +99,41 @@ With gratitude,
 {{organisation}}",
             ]],
         ]);
+        $withdrawal = ['name' => 'Name', 'organisation' => 'Organisation', 'reference' => 'Withdrawal number', 'amount' => 'Amount', 'money_url' => 'Money page link'];
+        $withdrawalSample = ['name' => 'Rahul Sen', 'organisation' => 'Riverside Alumni Association', 'reference' => 'WD-0001', 'amount' => '₹25,000', 'money_url' => url('/payment/money')];
+        $types->register('payment.withdrawal_asked', [
+            'label' => 'Withdrawal asked (to super-admins)',
+            'description' => 'An organisation asks for the money it collected online: send it, then mark it paid.',
+            'module' => 'payment',
+            'variables' => $withdrawal,
+            'sample' => $withdrawalSample,
+            'defaults' => ['email' => [
+                'subject' => 'Withdrawal asked: {{organisation}}, {{amount}}',
+                'body' => "Dear {{name}},\n\n**{{organisation}}** asks for **{{amount}}** (withdrawal **{{reference}}**).\n\nSend it, then mark it paid under [Withdrawals]({{money_url}}).",
+            ]],
+        ]);
+        $types->register('payment.payout_changed', [
+            'label' => 'Bank details changed (to the organisation\'s admins)',
+            'description' => 'Where an organisation\'s money is sent was changed: withdrawals wait a while, so an admin who didn\'t expect it can say so.',
+            'module' => 'payment',
+            'variables' => ['name' => 'Name', 'organisation' => 'Organisation', 'account' => 'The new account', 'changed_by' => 'Who changed it', 'pause' => 'Until when withdrawals wait', 'money_url' => 'Money page link'],
+            'sample' => ['name' => 'Rahul Sen', 'organisation' => 'Riverside Alumni Association', 'account' => 'Account ••••1234 (HDFC0001234)', 'changed_by' => 'Tara Das', 'pause' => 'To keep your money safe, nothing can be withdrawn until 13 Dec 2026, 10:00.', 'money_url' => url('/payment/money')],
+            'defaults' => ['email' => [
+                'subject' => 'Bank details changed: {{organisation}}',
+                'body' => "Dear {{name}},\n\n{{changed_by}} changed where the money of **{{organisation}}** is sent. It now goes to **{{account}}**.\n\n{{pause}}\n\nIf this is a surprise, check the [Money page]({{money_url}}) and contact us right away.",
+            ]],
+        ]);
+        $types->register('payment.withdrawal_handled', [
+            'label' => 'Withdrawal sent or refused',
+            'description' => 'The money an organisation asked for was sent, or the request was refused.',
+            'module' => 'payment',
+            'variables' => $withdrawal + ['result' => 'What happened'],
+            'sample' => $withdrawalSample + ['result' => 'has been sent to Account ••••1234 (bank reference 412345678901)'],
+            'defaults' => ['email' => [
+                'subject' => 'Your withdrawal {{reference}} of {{amount}}',
+                'body' => "Dear {{name}},\n\nThe withdrawal **{{reference}}** of **{{amount}}** for **{{organisation}}** {{result}}.\n\n[See your money]({{money_url}})",
+            ]],
+        ]);
         $types->register('payment.rejected', [
             'label' => 'Payment not accepted',
             'description' => 'The organisers rejected the payment details; the payer can send them again.',
@@ -103,6 +145,62 @@ With gratitude,
                 'body' => "Dear {{name}},\n\nThe payment details you sent for **{{reference}}** ({{amount}}) were not accepted:\n\n> {{reason}}\n\nPlease check and [send the details again]({{pay_url}}). If you have already paid, reply to this email.\n\n{{organisation}}",
             ]],
         ]);
+    }
+
+    /** Every admin of the organisation: where its money is sent was set or changed. */
+    public static function payoutAccountChanged(Organisation $organisation, PayoutAccount $account, $by): void
+    {
+        if (! self::available() || ! OrganisationRoles::available()) {
+            return;
+        }
+        $ids = OrganisationUserRole::query()->where('organisation_id', $organisation->id)->where('role', OrganisationUserRole::ROLE_ORG_ADMIN)->where('status', 'active')->pluck('user_id');
+        foreach (UserModel::query()->whereIn('id', $ids->push($by->getAuthIdentifier())->unique()->all())->get(['id', 'name', 'email']) as $admin) {
+            (self::SENDER)::send('payment.payout_changed', $organisation->id, ['email' => $admin->email, 'name' => $admin->name, 'user_id' => $admin->id], [
+                'name' => (string) $admin->name,
+                'organisation' => (string) $organisation->name,
+                'account' => $account->label,
+                'changed_by' => (string) $by->name,
+                'pause' => $account->isPaused() ? 'To keep your money safe, nothing can be withdrawn until '.LocalTime::show($account->paused_until, 'datetime').'.' : '',
+                'money_url' => Route::has('payment.money.show') ? route('payment.money.show', $organisation->uid) : '',
+            ], $organisation);
+        }
+    }
+
+    /** The operator (super-admins): an organisation asks for its money. */
+    public static function withdrawalAsked(Withdrawal $withdrawal): void
+    {
+        if (! self::available()) {
+            return;
+        }
+        $admins = UserModel::query()->whereHas('roles', fn ($q) => $q->where('name', 'super-admin'))->get(['id', 'name', 'email']);
+        foreach ($admins as $admin) {
+            self::aboutWithdrawal('payment.withdrawal_asked', $withdrawal, $admin);
+        }
+    }
+
+    /** Whoever asked: the money was sent, or the request refused. */
+    public static function withdrawalHandled(Withdrawal $withdrawal): void
+    {
+        $who = self::available() && $withdrawal->requested_by ? UserModel::query()->find($withdrawal->requested_by, ['id', 'name', 'email']) : null;
+        if ($who) {
+            self::aboutWithdrawal('payment.withdrawal_handled', $withdrawal, $who);
+        }
+    }
+
+    private static function aboutWithdrawal(string $type, Withdrawal $withdrawal, $person): void
+    {
+        (self::SENDER)::send($type, $withdrawal->organisation_id, ['email' => $person->email, 'name' => $person->name, 'user_id' => $person->id], [
+            'name' => (string) $person->name,
+            'organisation' => (string) $withdrawal->organisation?->name,
+            'reference' => (string) $withdrawal->reference,
+            'amount' => Money::format($withdrawal->amount),
+            'result' => match ($withdrawal->status) {
+                Withdrawal::STATUS_PAID => 'has been sent to '.(((array) $withdrawal->payout)['label'] ?? 'your account').' (bank reference '.$withdrawal->transfer_reference.')',
+                Withdrawal::STATUS_REJECTED => 'was not approved: '.$withdrawal->reason,
+                default => 'is waiting',
+            },
+            'money_url' => Route::has('payment.money.index') ? route('payment.money.index') : '',
+        ], $withdrawal);
     }
 
     /** Send one of the payment messages to the order's buyer. */

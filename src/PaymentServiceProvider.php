@@ -2,13 +2,32 @@
 
 namespace Iquesters\Payment;
 
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Event;
+use Iquesters\Commerce\Events\OrderPaid;
 use Iquesters\Foundation\Support\PublicSite;
 use Iquesters\Foundation\System\Providers\BaseServiceProvider;
+use Iquesters\Payment\Contracts\MoneyHold;
+use Iquesters\Payment\Gateway\OnlineGateway;
+use Iquesters\Payment\Gateway\RazorpayGateway;
+use Iquesters\Payment\Listeners\MakeReceipt;
+use Iquesters\Payment\Services\MoneyHolds;
 
 class PaymentServiceProvider extends BaseServiceProvider
 {
     // Routes, views, migrations, the seeder command and the conf are
     // auto-detected by BaseServiceProvider.
+
+    public function register(): void
+    {
+        parent::register();
+
+        // Who takes money online. Another gateway: another class here.
+        $this->app->bind(OnlineGateway::class, RazorpayGateway::class);
+
+        // What holds an order's money: the modules that tag a MoneyHold.
+        $this->app->singleton(MoneyHolds::class, fn ($app) => new MoneyHolds(fn () => $app->tagged(MoneyHold::TAG)));
+    }
 
     public function boot(): void
     {
@@ -22,6 +41,12 @@ class PaymentServiceProvider extends BaseServiceProvider
 
         // Its messages (payment details received, confirmed, not accepted), when notifications is installed.
         \Iquesters\Payment\Support\PaymentNotifications::register();
+
+        // Every paid order gets its receipt number at once, so the numbers follow the payments.
+        Event::listen(OrderPaid::class, MakeReceipt::class);
+
+        // A payment we weren't told about is asked for.
+        $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command('payment:sync-online')->everyTenMinutes()->withoutOverlapping());
 
         // The organisation's public page (/o/{uid}): "Donate" (setting donation_label), when it has a donation on sale.
         if (class_exists(\Iquesters\Organisation\Support\PublicPage::class)) {

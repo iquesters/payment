@@ -12,15 +12,23 @@ use Illuminate\View\View;
 use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Organisation\Support\OrganisationAccess;
 use Iquesters\Organisation\Support\OrganisationContext;
+use Iquesters\Foundation\System\Traits\Loggable;
+use Iquesters\Payment\Gateway\OnlineGateway;
 use Iquesters\Payment\Models\PaymentMethod;
+use Iquesters\Payment\Services\FeeCalculator;
+use Iquesters\Payment\Services\Receipts;
 use Iquesters\Payment\Support\PaymentAccess;
 use Iquesters\Payment\Support\PaymentForms;
 use Iquesters\Payment\Support\ProofFields;
 use Iquesters\Payment\Support\UpiLink;
 
-/** Payment settings of an organisation (form schema payment-settings): UPI ID, payee name, cash, refund policy. */
+/** Payment settings of an organisation (form schema payment-settings): online (Razorpay), UPI ID and payee name, cash, refund policy, receipts. */
 class PaymentSettingsController extends Controller
 {
+    use Loggable;
+
+    private const RECEIPT_FIELDS = [Receipts::META_NAME, Receipts::META_ADDRESS, Receipts::META_GSTIN, Receipts::META_GST_RATE, Receipts::META_SAC];
+
     /** The organisation worked in, else the first one managed. */
     public function index(Request $request): RedirectResponse
     {
@@ -40,12 +48,17 @@ class PaymentSettingsController extends Controller
         $upi = PaymentMethod::query()->where('organisation_id', $organisation->id)->where('kind', PaymentMethod::KIND_UPI)->first();
         $cash = PaymentMethod::query()->where('organisation_id', $organisation->id)->where('kind', PaymentMethod::KIND_CASH)->first();
 
+        $online = PaymentMethod::query()->where('organisation_id', $organisation->id)->where('kind', PaymentMethod::KIND_RAZORPAY)->first();
+
         return view('payment::settings', [
             'organisation' => $organisation,
             'organisations' => Organisation::query()->whereIn('id', PaymentAccess::organisationIds($request->user()))->orderBy('name')->get(['uid', 'name']),
             'formId' => PaymentForms::SETTINGS,
             'formData' => [
                 'uid' => $organisation->uid,
+                'online_enabled' => (bool) $online?->is_active,
+                'fee_bearer' => (string) $online?->setting('fee_bearer'),
+                ...collect(self::RECEIPT_FIELDS)->mapWithKeys(fn ($f) => [$f => $organisation->getMetaValue($f)])->all(),
                 'upi_enabled' => (bool) $upi?->is_active,
                 'upi_id' => $upi?->setting('upi_id'),
                 'payee_name' => $upi?->setting('payee_name'),
@@ -58,7 +71,7 @@ class PaymentSettingsController extends Controller
         ]);
     }
 
-    public function update(Request $request, string $uid): JsonResponse
+    public function update(Request $request, OnlineGateway $gateway, string $uid): JsonResponse
     {
         $organisation = $this->organisation($request, $uid);
         $data = $request->validate([
@@ -70,7 +83,21 @@ class PaymentSettingsController extends Controller
             'proof_field' => ['nullable', Rule::in(array_keys(ProofFields::PROOF_CHOICES))],
             'cash_enabled' => ['nullable', 'boolean'],
             'refund_policy' => ['nullable', 'string', 'max:5000'],
+            'online_enabled' => ['nullable', 'boolean'],
+            'fee_bearer' => ['nullable', Rule::in(array_keys(FeeCalculator::BEARERS))],
+            Receipts::META_NAME => ['nullable', 'string', 'max:255'],
+            Receipts::META_ADDRESS => ['nullable', 'string', 'max:500'],
+            Receipts::META_GSTIN => ['nullable', 'string', 'max:15', 'regex:'.Receipts::GSTIN_PATTERN.'i', 'required_with:'.Receipts::META_GST_RATE],
+            Receipts::META_GST_RATE => ['nullable', 'numeric', 'between:0,40'],
+            Receipts::META_SAC => ['nullable', 'string', 'max:12'],
+        ], [
+            Receipts::META_GSTIN.'.regex' => 'A GSTIN has 15 characters, e.g. 19ABCDE1234F1Z5.',
+            Receipts::META_GSTIN.'.required_with' => 'Charging GST needs the GSTIN.',
         ]);
+        $online = (bool) ($data['online_enabled'] ?? false);
+        if ($online && ! $gateway->ready() && PaymentMethod::onlineFor((int) $organisation->id) === null) {
+            return response()->json(['success' => false, 'message' => 'Online payments aren\'t set up on this site yet.', 'errors' => ['online_enabled' => ['Online payments aren\'t set up on this site yet: ask its owner.']]], 422);
+        }
         // Spaces dropped and lower case: "98765 43210@YBL" is saved as 9876543210@ybl.
         $data['upi_id'] = UpiLink::normalise($data['upi_id'] ?? '');
         if ($data['upi_id'] !== '' && ! UpiLink::isValidId($data['upi_id'])) {
@@ -78,7 +105,20 @@ class PaymentSettingsController extends Controller
         }
 
         $userId = (int) $request->user()->id;
-        DB::transaction(function () use ($organisation, $data, $userId) {
+        DB::transaction(function () use ($organisation, $data, $userId, $online) {
+            // Never set up and not asked for now: nothing to keep.
+            if ($online || PaymentMethod::query()->where('organisation_id', $organisation->id)->where('kind', PaymentMethod::KIND_RAZORPAY)->exists()) {
+                PaymentMethod::query()->updateOrCreate(
+                    ['organisation_id' => $organisation->id, 'kind' => PaymentMethod::KIND_RAZORPAY],
+                    ['label' => 'Online', 'is_active' => $online, 'updated_by' => $userId, 'settings' => ['fee_bearer' => (string) ($data['fee_bearer'] ?? '')]]
+                );
+            }
+            foreach (self::RECEIPT_FIELDS as $field) {
+                $value = trim((string) ($data[$field] ?? ''));
+                if ($value !== (string) $organisation->getMetaValue($field)) {
+                    $organisation->setMetaValue($field, $field === Receipts::META_GSTIN ? strtoupper($value) : $value);
+                }
+            }
             PaymentMethod::query()->updateOrCreate(
                 ['organisation_id' => $organisation->id, 'kind' => PaymentMethod::KIND_UPI],
                 ['label' => 'UPI', 'is_active' => (bool) ($data['upi_enabled'] ?? false), 'updated_by' => $userId, 'settings' => [
@@ -99,6 +139,7 @@ class PaymentSettingsController extends Controller
 
         // The pay page's details form follows the choices.
         PaymentForms::syncProof($organisation);
+        static::logInfo('Payment settings saved', ['organisation' => $organisation->uid, 'online' => $online, 'by' => $userId]);
 
         return response()->json(['success' => true, 'message' => 'Payment settings saved.']);
     }

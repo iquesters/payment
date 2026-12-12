@@ -15,7 +15,10 @@ use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Http\Controllers\MyPaymentsController;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
+use Iquesters\Payment\Services\OnlinePayments;
 use Iquesters\Payment\Services\PaymentService;
+use Iquesters\Payment\Services\Receipts;
+use Iquesters\Payment\Support\CheckoutLinks;
 use Iquesters\Payment\Support\ProofFields;
 use Iquesters\Payment\Support\UpiLink;
 
@@ -30,7 +33,7 @@ class MyPaymentsApiController extends Controller
 {
     public const PER_PAGE = 20;
 
-    public function __construct(private PaymentService $payments) {}
+    public function __construct(private PaymentService $payments, private OnlinePayments $online, private Receipts $receipts) {}
 
     /** ?status=pending|paid, ?page, ?per_page. Things to pay first, then the newest. */
     public function index(Request $request): JsonResponse
@@ -80,7 +83,25 @@ class MyPaymentsApiController extends Controller
         }
         app(OrderService::class)->startPayment($order, (int) $request->user()->getAuthIdentifier());
 
-        return ApiResponse::success($this->detail($order->fresh()), 'Now pay by UPI, then send the details.');
+        return ApiResponse::success($this->detail($order->fresh()), $this->online->offeredFor($order) ? 'Now choose how to pay.' : 'Now pay by UPI, then send the details.');
+    }
+
+    /**
+     * Pay online: the link to the payment page, opened in a browser (it works for an hour,
+     * without signing in there). ?return: where to go afterwards, a page of the public site
+     * or the app's own link (myapp://…). The order can't change from now on.
+     */
+    public function checkout(Request $request, string $uid): JsonResponse
+    {
+        $order = $this->find($request, $uid);
+        if (! $order) {
+            return ApiResponse::notFound('Payment not found.');
+        }
+        if (! $this->online->offeredFor($order)) {
+            return $this->refuse($order->isPaid() ? 'This order is already paid.' : "This order can't be paid online.");
+        }
+
+        return ApiResponse::success(['url' => CheckoutLinks::for($order, $request->input('return'))], 'Open this page to pay.');
     }
 
     /** The payment's details: utr (transaction ID), proof (screenshot, multipart), paid_on. As the organisation asks. */
@@ -168,6 +189,7 @@ class MyPaymentsApiController extends Controller
             'payments' => Payment::query()->where('order_id', $order->id)->latest('id')->get()->map(fn (Payment $p) => [
                 'uid' => $p->uid,
                 'amount_label' => self::money((float) $p->amount, $p->currency),
+                'kind_label' => $p->kindLabel(),
                 'utr' => $p->utr,
                 'status' => $p->status,
                 'status_label' => $p->statusLabel(),
@@ -177,6 +199,10 @@ class MyPaymentsApiController extends Controller
             // Still to pay: whether it may change first (then "Continue to payment" fixes it), and the UPI details.
             'can_pay' => $order->isPayable(),
             'changeable' => $order->isChangeable(),
+            // Online (Razorpay), confirmed at once: what they pay, and the fee in it when the payer bears it.
+            // POST …/checkout gives the page to open.
+            'online' => $this->onlineCard($order),
+            'receipt_url' => $this->receipts->link($order),
             'upi' => $upi ? [
                 'link' => $upi,
                 'upi_id' => UpiLink::normalise($method->setting('upi_id')),
@@ -187,6 +213,21 @@ class MyPaymentsApiController extends Controller
             'refund_policy' => (string) $order->organisation?->getMetaValue('refund_policy') ?: null,
             // The website's pay page (changing the order, or paying there).
             'pay_url' => PublicSite::route('payment.pay', $order->uid),
+        ];
+    }
+
+    private function onlineCard(Order $order): ?array
+    {
+        if (! $this->online->offeredFor($order)) {
+            return null;
+        }
+        $charge = $this->online->charge($order);
+
+        return [
+            'amount' => $charge['charge'],
+            'amount_label' => self::money($charge['charge'], $order->currency),
+            'fee' => $charge['payer_fee'],
+            'fee_label' => $charge['payer_fee'] > 0 ? self::money($charge['payer_fee'], $order->currency) : null,
         ];
     }
 

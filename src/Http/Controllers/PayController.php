@@ -12,7 +12,9 @@ use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
+use Iquesters\Payment\Services\OnlinePayments;
 use Iquesters\Payment\Services\PaymentService;
+use Iquesters\Payment\Support\CheckoutLinks;
 use Iquesters\Payment\Support\PaymentAccess;
 use Iquesters\Payment\Support\PaymentForms;
 use Iquesters\Payment\Support\OrderChangeLinks;
@@ -26,7 +28,7 @@ use Iquesters\Payment\Support\UpiLink;
  */
 class PayController extends Controller
 {
-    public function __construct(private PaymentService $payments) {}
+    public function __construct(private PaymentService $payments, private OnlinePayments $online) {}
 
     public function show(Request $request, string $uid): View
     {
@@ -40,6 +42,9 @@ class PayController extends Controller
             'change' => $order->isChangeable() ? OrderChangeLinks::for($order) : null,
             'startFormId' => PaymentForms::START,
             'method' => $method,
+            // Paying online (Razorpay), when it is on for the site and the organisation.
+            'online' => $this->online->offeredFor($order) ? $this->online->charge($order) + ['url' => CheckoutLinks::for($order, '/pay/'.$order->uid)] : null,
+            'receiptUrl' => $order->isPaid() && (float) $order->total > 0 ? route('payment.receipt', $order->uid) : null,
             'upiLink' => $method && $method->setting('upi_id') ? UpiLink::for($method, $order) : null,
             'payments' => Payment::query()->where('order_id', $order->id)->latest('id')->get(),
             // The organisation's payment-details form (its UTR / screenshot choices).
@@ -92,7 +97,7 @@ class PayController extends Controller
         $page = url('/pay/'.$order->uid);
         $previous = url()->previous();
 
-        return response()->json(['success' => true, 'message' => 'Now pay by UPI, then send the details.', 'redirect_url' => str_starts_with($previous, $page) ? $previous : $page]);
+        return response()->json(['success' => true, 'message' => $this->online->offeredFor($order) ? 'Now choose how to pay.' : 'Now pay by UPI, then send the details.', 'redirect_url' => str_starts_with($previous, $page) ? $previous : $page]);
     }
 
     private function order(Request $request, string $uid): Order

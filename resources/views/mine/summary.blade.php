@@ -32,7 +32,7 @@
             <div class="fw-semibold mb-1">Payments</div>
             @foreach ($payments as $payment)
                 <div class="d-flex flex-wrap justify-content-between gap-2 py-1 border-top">
-                    <span>{{ \Iquesters\Foundation\Support\LocalTime::show($payment->created_at, 'date') }} · {{ $payment->kind === \Iquesters\Payment\Models\PaymentMethod::KIND_CASH ? 'Cash' : 'UPI' }}@if ($payment->utr) · UTR <span class="font-monospace">{{ $payment->utr }}</span>@endif</span>
+                    <span>{{ \Iquesters\Foundation\Support\LocalTime::show($payment->created_at, 'date') }} · {{ $payment->kindLabel() }}@if ($payment->utr) · {{ $payment->kind === \Iquesters\Payment\Models\PaymentMethod::KIND_RAZORPAY ? 'ID' : 'UTR' }} <span class="font-monospace">{{ $payment->utr }}</span>@endif</span>
                     <span>{{ $money($payment->amount) }} · {{ $payment->statusLabel() }}</span>
                 </div>
             @endforeach
@@ -47,5 +47,8 @@
         <a href="{{ route('payment.pay', $order->uid) }}" class="btn btn-sm {{ $payable ? 'btn-primary' : 'btn-outline-secondary' }}">
             @if ($payable)<i class="fas fa-indian-rupee-sign me-1"></i>Pay now @else<i class="fas fa-receipt me-1"></i>See the order @endif
         </a>
+        @if ($order->isPaid() && (float) $order->total > 0)
+            <a href="{{ route('payment.receipt', $order->uid) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary"><i class="fas fa-file-invoice me-1"></i>Receipt</a>
+        @endif
     </div>
 </div>

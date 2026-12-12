@@ -23,6 +23,7 @@ Route::middleware('auth:sanctum')->prefix('me')->name('me.')->group(function () 
     Route::get('payments', [MyPaymentsApiController::class, 'index'])->name('payments.index');
     Route::get('payments/{uid}', [MyPaymentsApiController::class, 'show'])->where('uid', $ulid)->name('payments.show');
     Route::post('payments/{uid}/start', [MyPaymentsApiController::class, 'start'])->where('uid', $ulid)->middleware('throttle:20,1')->name('payments.start');
+    Route::post('payments/{uid}/checkout', [MyPaymentsApiController::class, 'checkout'])->where('uid', $ulid)->middleware('throttle:20,1')->name('payments.checkout');
     Route::post('payments/{uid}/proof', [MyPaymentsApiController::class, 'proof'])->where('uid', $ulid)->middleware('throttle:10,1')->name('payments.proof');
 
     // Giving to an organisation (its public page's Donate): the form, then the order to pay.
