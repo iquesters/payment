@@ -18,7 +18,9 @@ use Iquesters\Payment\Support\PaymentNotifications;
 /**
  * An organisation takes out its online money: it asks, the amount is set aside
  * at once (so it can't be asked twice), and the operator sends it by hand and
- * marks it paid, or refuses it (the money comes back).
+ * marks it paid, or refuses it (the money comes back). Before transferring, the
+ * operator marks it as being sent, so the organisation can't cancel it while the
+ * money is on its way (and withdraw it a second time).
  */
 class Withdrawals
 {
@@ -70,6 +72,23 @@ class Withdrawals
         return $withdrawal;
     }
 
+    /** The operator is about to transfer it: from now on it can't be cancelled. */
+    public function sending(Withdrawal $withdrawal, int $adminId): Withdrawal
+    {
+        $withdrawal = DB::transaction(function () use ($withdrawal, $adminId) {
+            $row = Withdrawal::query()->whereKey($withdrawal->id)->lockForUpdate()->firstOrFail();
+            if (! $row->canCancel()) {
+                throw new \DomainException('This withdrawal is already '.strtolower($row->statusLabel()).'.');
+            }
+            $row->update(['status' => Withdrawal::STATUS_SENDING, 'handled_by' => $adminId, 'handled_at' => now()]);
+
+            return $row;
+        });
+        static::logInfo('Withdrawal being sent', ['withdrawal' => $withdrawal->uid, 'by' => $adminId]);
+
+        return $withdrawal;
+    }
+
     /** The operator sent it: the bank's reference and date. */
     public function paid(Withdrawal $withdrawal, int $adminId, string $reference, ?string $on = null): Withdrawal
     {
@@ -91,7 +110,7 @@ class Withdrawals
         return $withdrawal;
     }
 
-    /** The organisation takes its request back. */
+    /** The organisation takes its request back, while nobody has started sending it. */
     public function cancel(Withdrawal $withdrawal, int $userId): Withdrawal
     {
         return $this->close($withdrawal, Withdrawal::STATUS_CANCELLED, $userId);
@@ -103,6 +122,9 @@ class Withdrawals
             $row = Withdrawal::query()->whereKey($withdrawal->id)->lockForUpdate()->firstOrFail();
             if (! $row->isOpen()) {
                 throw new \DomainException('This withdrawal is already '.strtolower($row->statusLabel()).'.');
+            }
+            if ($status === Withdrawal::STATUS_CANCELLED && ! $row->canCancel()) {
+                throw new \DomainException('This withdrawal is being sent now, so it can no longer be cancelled.');
             }
             $row->update($values + ['status' => $status, 'handled_by' => $by, 'handled_at' => now()]);
             if ($status !== Withdrawal::STATUS_PAID) {

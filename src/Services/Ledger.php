@@ -54,7 +54,7 @@ class Ledger
             'fees' => round(0 - (float) $sums->get(LedgerEntry::GATEWAY_FEE, 0) - (float) $sums->get(LedgerEntry::PLATFORM_FEE, 0), 2),
             'refunded' => round(0 - (float) $sums->get(LedgerEntry::REFUND, 0), 2),
             'withdrawn' => round((float) ($withdrawals[Withdrawal::STATUS_PAID] ?? 0), 2),
-            'waiting' => round((float) ($withdrawals[Withdrawal::STATUS_REQUESTED] ?? 0), 2),
+            'waiting' => round((float) ($withdrawals[Withdrawal::STATUS_REQUESTED] ?? 0) + (float) ($withdrawals[Withdrawal::STATUS_SENDING] ?? 0), 2),
             'balance' => $balance,
             'available' => $available,
             'upcoming' => round(max(0, $balance - $available), 2),

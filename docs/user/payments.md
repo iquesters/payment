@@ -50,7 +50,7 @@ Every paid order has a numbered receipt, on the pay page and in My payments. Num
 3. Set the fees and who pays them, how long money is held and the smallest withdrawal.
 4. Tick **Razorpay on**. Untick it to stop all online payments at once; manual UPI and cash go on as they are.
 
-**Withdrawals** lists what organisations asked for, waiting ones first. Transfer the money, then open it and choose *Sent* with the bank reference, or *Refuse* with a reason.
+**Withdrawals** lists what organisations asked for, waiting ones first. Open one and choose *Sending it now* before you transfer: from then on the organisation can't cancel it (so the same money can't be asked for twice). After the transfer, choose *Sent* with the bank reference, or *Refuse* with a reason (the money goes back to their balance).
 
 To refund an online payment, refund it in the Razorpay dashboard. The amount is taken from the organisation's balance; the order itself stays paid, so cancel the registration too if it should be.
 

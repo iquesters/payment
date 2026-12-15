@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (review of #13 and #14, issues #15 and #16)
+- **A withdrawal can't be cancelled while it is being sent.** New step *Sending it now* (status `sending`, "Being sent") that the super-admin sets before transferring by hand; the organisation can cancel only while it is waiting, so it can't take the money back and ask for it again. Then *Sent* or *Refuse* as before. Counted as waiting in *Money*.
+- **One payment the gateway refuses no longer stops `payment:sync-online`**: it is logged and skipped, the others are still checked; three refused in a row (the gateway is down) stops until the next run. Any refused one makes the run fail at the end.
+- **A checkout used again days later is still synced**: using it again marks it, and the sync looks back from its last use (`updated_at`), not when it was made.
+- **Refunds in parts of a payment to give back are added up**, each once (by its refund id), up to what was paid. Was: the largest single refund.
+- **The checkout page says so when the payment will be returned** (the order was already paid or cancelled), instead of "confirming".
+- **A donation alone gets a receipt, not a tax invoice with zero GST**, also when the organisation charges GST.
+- **My payments with `public_pages` off**: its rows, record and summary stay on (its menu item stays); only the pay and donate pages go to the public site.
+- **The donate API refuses to change a donation that can't change any more** (gone on to pay, or not theirs) with the reason, instead of offering a new donation's form.
+
 ### Added
 - **Pay online with Razorpay**, next to manual UPI and cash. Off until a super-admin turns it on (**Online payments**, `/payment/online`: on / off, keys, fees), and each organisation ticks *Take payments online* in its payment settings. The operator's own Razorpay account collects for every organisation. A paid order is confirmed at once, nobody checks a screenshot. The payer gets a page of its own (`/payment/checkout/{order}`, a signed link, so the apps and the public site can send people to it). Payments are confirmed by the gateway's signature, by its webhook (`POST /payment/webhooks/razorpay`) and, when neither reached us, by `payment:sync-online` every ten minutes. A refund made in Razorpay's dashboard is taken from the organisation's balance.
 - **Fees**: Razorpay's 2% and the operator's own fee (0% by default), both with GST. They are paid by the organiser (taken from its money, the default) or by the payer (added to what they pay), for the site or per organisation.

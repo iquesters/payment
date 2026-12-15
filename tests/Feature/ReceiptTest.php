@@ -103,6 +103,22 @@ class ReceiptTest extends TestCase
         $this->get('/payment/receipts/'.$order->uid)->assertOk()->assertSee('Alpha Club Trust')->assertDontSee('Another name');
     }
 
+    public function test_a_donation_alone_gets_a_receipt_even_with_gst(): void
+    {
+        $club = $this->makeOrganisation('Alpha Club');
+        $club->setMetaValue(Receipts::META_GSTIN, '19ABCDE1234F1Z5');
+        $club->setMetaValue(Receipts::META_GST_RATE, '18');
+        $buyer = $this->makeUser();
+        $gift = $this->makeProduct($club, ['name' => 'Donation', 'type' => 'donation', 'custom_amount' => true, 'price' => 0]);
+        $order = app(OrderService::class)->create($club, ['user_id' => $buyer->id, 'name' => $buyer->name], [['product' => $gift, 'amount' => 500]]);
+        $this->paid($order);
+
+        $receipt = Receipt::query()->sole();
+        $this->assertSame('RCT-'.Receipts::financialYear(now()).'-0001', $receipt->number);
+        $this->assertNull($receipt->data['tax']);
+        $this->actingAs($buyer)->get('/payment/receipts/'.$order->uid)->assertOk()->assertDontSee('Tax invoice')->assertSee('Receipt');
+    }
+
     public function test_paid_online_it_says_how_and_the_fee_the_payer_paid(): void
     {
         $this->razorpayOn();

@@ -10,6 +10,7 @@ use Iquesters\Payment\Gateway\GatewayException;
 use Iquesters\Payment\Gateway\GatewayPayment;
 use Iquesters\Payment\Gateway\GatewayRefund;
 use Iquesters\Payment\Gateway\OnlineGateway;
+use Iquesters\Payment\Models\GatewayMessage;
 use Iquesters\Payment\Models\GatewayOrder;
 use Iquesters\Payment\Models\LedgerEntry;
 use Iquesters\Payment\Models\Payment;
@@ -76,6 +77,8 @@ class OnlinePayments
             'reference' => (string) $order->reference,
         ]);
         $this->orders->startPayment($order, $userId);
+        // Used again: its last use is what the sync looks back from.
+        $gatewayOrder?->touch();
 
         return $gatewayOrder ?? GatewayOrder::create([
             'organisation_id' => $order->organisation_id,
@@ -180,8 +183,15 @@ class OnlinePayments
             $row = GatewayOrder::query()->whereKey($found->id)->lockForUpdate()->firstOrFail();
             $amount = round($refund->amount / 100, 2);
             if ($row->status !== GatewayOrder::STATUS_PAID) {
-                // Never the organisation's money (paid twice): nothing to take.
-                $row->update(['refunded' => max((float) $row->refunded, min((float) $row->amount, $amount))]);
+                // Never the organisation's money (paid twice): nothing to take. Each refund is
+                // added once (by its id: a refund told twice, or in parts), up to what was paid.
+                $seen = GatewayMessage::query()->firstOrCreate(
+                    ['gateway' => $row->gateway, 'event_id' => 'refund:'.$refund->id],
+                    ['type' => 'refund', 'handled_at' => now()]
+                );
+                if ($seen->wasRecentlyCreated) {
+                    $row->update(['refunded' => min((float) $row->amount, round((float) $row->refunded + $amount, 2))]);
+                }
 
                 return;
             }

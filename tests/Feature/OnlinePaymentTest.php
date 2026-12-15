@@ -235,6 +235,45 @@ class OnlinePaymentTest extends TestCase
         $this->assertTrue($order->fresh()->isPaid());
     }
 
+    public function test_one_payment_the_gateway_refuses_does_not_stop_the_sync(): void
+    {
+        $this->razorpayOn();
+        $club = $this->makeOrganisation();
+        $this->takesOnline($club);
+        $online = app(OnlinePayments::class);
+        $first = $this->makeOrder($club, $this->makeUser());
+        $bad = $this->payAtRazorpay($online->start($first), ['status' => 'authorized']);
+        $this->razorpayRefusesCapture[] = $bad['id'];
+        $second = $this->makeOrder($club, $this->makeUser());
+        $this->payAtRazorpay($online->start($second));
+
+        $this->travel(10)->minutes();
+        // The first (older) is refused: the second is still confirmed, and the run says so.
+        $this->artisan('payment:sync-online')->expectsOutputToContain('Checked 2, confirmed 1, 1 could not be checked')->assertFailed();
+        $this->assertFalse($first->fresh()->isPaid());
+        $this->assertTrue($second->fresh()->isPaid());
+    }
+
+    public function test_a_checkout_used_again_days_later_is_still_synced(): void
+    {
+        $this->razorpayOn();
+        $club = $this->makeOrganisation();
+        $this->takesOnline($club);
+        $online = app(OnlinePayments::class);
+        $order = $this->makeOrder($club, $this->makeUser());
+        $row = $online->start($order);
+
+        // Opened again five days later: the same checkout, paid, and the window's answer lost.
+        $this->travel(5)->days();
+        $again = $online->start($order->fresh());
+        $this->assertSame($row->id, $again->id);
+        $this->payAtRazorpay($again);
+
+        $this->travel(10)->minutes();
+        $this->artisan('payment:sync-online')->expectsOutputToContain('Checked 1, confirmed 1')->assertSuccessful();
+        $this->assertTrue($order->fresh()->isPaid());
+    }
+
     public function test_razorpay_down_when_starting_leaves_the_order_changeable(): void
     {
         $this->razorpayOn();
@@ -278,6 +317,28 @@ class OnlinePaymentTest extends TestCase
         $this->webhook('refund.processed', ['refund' => ['id' => 'rfnd_1', 'payment_id' => $payment['id'], 'amount' => 60000]])->assertOk();
         $this->assertSame('600.00', $row2->fresh()->refunded);
         $this->actingAs($admin)->get('/payment/online')->assertOk()->assertDontSee($gone->reference);
+        $this->assertSame([], $this->ledger($club->id));
+    }
+
+    public function test_a_payment_to_give_back_adds_up_refunds_in_parts_once_each(): void
+    {
+        $this->razorpayOn();
+        $club = $this->makeOrganisation();
+        $this->takesOnline($club);
+        $cash = $this->makeOrder($club, $this->makeUser());
+        $row = app(OnlinePayments::class)->start($cash);
+        app(OrderService::class)->markPaid($cash->fresh(), 'Cash at the desk', 1);
+        $this->webhook('payment.captured', ['payment' => $payment = $this->payAtRazorpay($row)])->assertOk();
+        $this->assertSame(GatewayOrder::STATUS_REFUND_DUE, $row->fresh()->status);
+        $refund = fn ($id, $amount) => ['refund' => ['id' => $id, 'payment_id' => $payment['id'], 'amount' => $amount]];
+
+        $this->webhook('refund.processed', $refund('rfnd_a', 30000), 'evt_1')->assertOk();
+        $this->webhook('refund.processed', $refund('rfnd_a', 30000), 'evt_2')->assertOk(); // told twice
+        $this->assertSame('300.00', $row->fresh()->refunded);
+        $this->webhook('refund.processed', $refund('rfnd_b', 30000), 'evt_3')->assertOk();
+        $this->assertSame('600.00', $row->fresh()->refunded);
+        $this->webhook('refund.processed', $refund('rfnd_c', 30000), 'evt_4')->assertOk(); // never more than paid
+        $this->assertSame('600.00', $row->fresh()->refunded);
         $this->assertSame([], $this->ledger($club->id));
     }
 

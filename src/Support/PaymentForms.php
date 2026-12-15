@@ -354,6 +354,7 @@ class PaymentForms
             'modes' => ['edit' => ['allowCancel' => false, 'allowDelete' => false]],
             'fields' => [
                 ['id' => 'decision', 'label' => 'Decision', 'type' => 'radio', 'required' => true, 'options' => [
+                    ['value' => 'sending', 'label' => 'Sending it now: they can no longer cancel it'],
                     ['value' => 'paid', 'label' => 'Sent: the money has been transferred'],
                     ['value' => 'reject', 'label' => 'Refuse: the money stays with the organisation\'s balance'],
                 ]],

@@ -120,6 +120,13 @@
                         message.textContent += ' You can close this page.';
                     }
                 }
+                // Paid, but the order had already been paid or cancelled: the money goes back.
+                function toGiveBack() {
+                    say('This order was already paid or cancelled, so your payment will be returned to you. There is no need to pay again.', 'bad');
+                    button.hidden = true;
+                    back.hidden = false;
+                    back.textContent = 'Go back';
+                }
                 // Taken but not confirmed yet: ask for a minute, then leave it to the gateway's message.
                 async function wait(left) {
                     say('Confirming your payment…');
@@ -129,6 +136,7 @@
                         try {
                             const answer = await (await fetch(page.status, { headers: { Accept: 'application/json' } })).json();
                             if (answer.status === 'paid') { return done(); }
+                            if (answer.status === 'refund_due') { return toGiveBack(); }
                         } catch (e) { /* asked again in a moment */ }
                     }
                     say('We received your payment and are confirming it. We will email you; there is no need to pay again.');
@@ -145,6 +153,7 @@
                         });
                         const result = await response.json();
                         if (response.status === 422) { return again(result.message || 'The payment could not be confirmed.'); }
+                        if (result.status === 'refund_due') { return toGiveBack(); }
                         return result.status === 'paid' ? done() : wait(20);
                     } catch (e) {
                         return wait(20);

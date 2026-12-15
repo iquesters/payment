@@ -57,7 +57,9 @@ class Receipts
                 return $existing;
             }
             $seller = $this->seller($order->organisation);
-            $invoice = $seller['gstin'] !== '' && $seller['gst_rate'] > 0;
+            // A tax invoice only when something taxable was sold: a donation alone gets a receipt.
+            $taxable = $order->lines->contains(fn ($l) => $l->product_type !== 'donation' && (float) $l->line_total > 0);
+            $invoice = $seller['gstin'] !== '' && $seller['gst_rate'] > 0 && $taxable;
             $paidAt = Carbon::instance($order->paid_at ?? now())->timezone('Asia/Kolkata');
 
             $receipt = Receipt::create([

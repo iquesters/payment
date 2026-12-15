@@ -193,6 +193,31 @@ class MoneyTest extends TestCase
         $this->assertSame(2, LedgerEntry::query()->where('type', LedgerEntry::WITHDRAWAL_RETURNED)->count());
     }
 
+    public function test_a_withdrawal_being_sent_can_no_longer_be_cancelled(): void
+    {
+        $this->collect();
+        $this->account();
+        $this->travel(4)->days();
+        $admin = $this->memberOf($this->club, 'admin');
+        $withdrawal = app(Withdrawals::class)->request($this->club, 500, $admin->id);
+        $decide = '/payment/withdrawals/'.$withdrawal->uid.'/decision';
+
+        // The operator starts sending it: the organisation can't take it back (and ask again).
+        $this->actingAs($this->makeUser('super-admin'))->postJson($decide, ['decision' => 'sending'])->assertOk();
+        $this->assertSame(Withdrawal::STATUS_SENDING, $withdrawal->fresh()->status);
+        $this->actingAs($admin)->getJson('/payment/withdrawals/data/'.$withdrawal->uid)->assertOk()->assertJsonFragment(['can_cancel' => '0', 'status_label' => 'Being sent']);
+        $this->postJson('/payment/withdrawals/'.$withdrawal->uid.'/cancel')->assertStatus(422)
+            ->assertJsonPath('message', 'This withdrawal is being sent now, so it can no longer be cancelled.');
+        $money = app(Ledger::class)->balance($this->club->id);
+        $this->assertSame([85.84, 500.0], [$money['available'], $money['waiting']]);
+
+        // Then sent (or refused, if the bank sends it back).
+        $this->actingAs($this->makeUser('super-admin'))->postJson($decide, ['decision' => 'sending'])->assertStatus(422);
+        $this->postJson($decide, ['decision' => 'paid', 'transfer_reference' => 'HDFCN5202612110002'])->assertOk();
+        $this->assertSame(Withdrawal::STATUS_PAID, $withdrawal->fresh()->status);
+        $this->assertSame(500.0, app(Ledger::class)->balance($this->club->id)['withdrawn']);
+    }
+
     public function test_the_account_is_kept_secret(): void
     {
         $this->account();

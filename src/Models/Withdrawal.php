@@ -12,6 +12,9 @@ class Withdrawal extends Model
 {
     public const STATUS_REQUESTED = 'requested';
 
+    /** The operator is sending it by hand: the organisation can no longer cancel it. */
+    public const STATUS_SENDING = 'sending';
+
     public const STATUS_PAID = 'paid';
 
     public const STATUS_REJECTED = 'rejected';
@@ -20,6 +23,7 @@ class Withdrawal extends Model
 
     public const LABELS = [
         self::STATUS_REQUESTED => 'Waiting',
+        self::STATUS_SENDING => 'Being sent',
         self::STATUS_PAID => 'Paid',
         self::STATUS_REJECTED => 'Refused',
         self::STATUS_CANCELLED => 'Cancelled',
@@ -54,7 +58,14 @@ class Withdrawal extends Model
         return $this->belongsTo(Organisation::class);
     }
 
+    /** Not finished yet: waiting, or being sent. */
     public function isOpen(): bool
+    {
+        return in_array($this->status, [self::STATUS_REQUESTED, self::STATUS_SENDING], true);
+    }
+
+    /** The organisation may take it back only while nobody has started sending it. */
+    public function canCancel(): bool
     {
         return $this->status === self::STATUS_REQUESTED;
     }

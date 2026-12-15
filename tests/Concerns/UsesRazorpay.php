@@ -27,6 +27,9 @@ trait UsesRazorpay
 
     protected bool $razorpayDown = false;
 
+    /** Payments Razorpay refuses to capture (e.g. expired). */
+    protected array $razorpayRefusesCapture = [];
+
     protected function razorpayOn(array $conf = []): void
     {
         $this->paymentConf($conf + [
@@ -112,6 +115,9 @@ trait UsesRazorpay
         }
         if (preg_match('#^/v1/orders/([^/]+)/payments$#', $path, $m)) {
             return Http::response(['items' => array_values(array_filter($this->razorpayPayments, fn ($p) => $p['order_id'] === $m[1]))]);
+        }
+        if (preg_match('#^/v1/payments/([^/]+)/capture$#', $path, $m) && in_array($m[1], $this->razorpayRefusesCapture, true)) {
+            return Http::response(['error' => ['description' => 'This payment has expired and cannot be captured']], 400);
         }
         if (preg_match('#^/v1/payments/([^/]+)/capture$#', $path, $m) && isset($this->razorpayPayments[$m[1]])) {
             $this->razorpayPayments[$m[1]]['status'] = 'captured';

@@ -28,6 +28,7 @@ class WithdrawalController extends Controller
 {
     private const TONES = [
         Withdrawal::STATUS_REQUESTED => 'warning',
+        Withdrawal::STATUS_SENDING => 'info',
         Withdrawal::STATUS_PAID => 'success',
         Withdrawal::STATUS_REJECTED => 'danger',
         Withdrawal::STATUS_CANCELLED => 'secondary',
@@ -62,7 +63,7 @@ class WithdrawalController extends Controller
         }
         if (! $sorted) {
             // Those waiting first.
-            $query->orderByRaw('case when status = ? then 0 else 1 end', [Withdrawal::STATUS_REQUESTED]);
+            $query->orderByRaw('case when status in (?, ?) then 0 else 1 end', [Withdrawal::STATUS_REQUESTED, Withdrawal::STATUS_SENDING]);
         }
         $rows = $query->latest('id')->skip($offset)->take($length)->get()->map(fn (Withdrawal $w) => $this->row($request, $w))->all();
 
@@ -89,13 +90,13 @@ class WithdrawalController extends Controller
         ]);
     }
 
-    /** Super-admins: sent, or refused (form payment-withdrawal-decision). */
+    /** Super-admins: being sent, sent, or refused (form payment-withdrawal-decision). */
     public function decide(Request $request, string $uid): JsonResponse
     {
         abort_unless(OrganisationAccess::isPlatformAdmin($request->user()), 403);
         $withdrawal = $this->find($request, $uid);
         $data = $request->validate([
-            'decision' => ['required', Rule::in(['paid', 'reject'])],
+            'decision' => ['required', Rule::in(['sending', 'paid', 'reject'])],
             'transfer_reference' => ['nullable', 'required_if:decision,paid', 'string', 'max:64'],
             'transferred_on' => ['nullable', 'date', 'before_or_equal:today'],
             'reason' => ['nullable', 'required_if:decision,reject', 'string', 'max:1000'],
@@ -103,15 +104,22 @@ class WithdrawalController extends Controller
             'transfer_reference.required_if' => 'Enter the bank\'s reference, so the organisation can find it.',
             'reason.required_if' => 'Say why.',
         ]);
+        $by = (int) $request->user()->id;
         try {
-            $data['decision'] === 'paid'
-                ? $this->withdrawals->paid($withdrawal, (int) $request->user()->id, $data['transfer_reference'], $data['transferred_on'] ?? null)
-                : $this->withdrawals->reject($withdrawal, (int) $request->user()->id, $data['reason']);
+            match ($data['decision']) {
+                'sending' => $this->withdrawals->sending($withdrawal, $by),
+                'paid' => $this->withdrawals->paid($withdrawal, $by, $data['transfer_reference'], $data['transferred_on'] ?? null),
+                default => $this->withdrawals->reject($withdrawal, $by, $data['reason']),
+            };
         } catch (\DomainException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
 
-        return response()->json(['success' => true, 'message' => $data['decision'] === 'paid' ? 'Marked paid.' : 'Refused: the money is back in their balance.']);
+        return response()->json(['success' => true, 'message' => match ($data['decision']) {
+            'sending' => 'Marked as being sent: they can no longer cancel it. Mark it paid once transferred.',
+            'paid' => 'Marked paid.',
+            default => 'Refused: the money is back in their balance.',
+        }]);
     }
 
     /** The organisation takes its request back (form payment-withdrawal-cancel). */
@@ -151,7 +159,7 @@ class WithdrawalController extends Controller
             'transfer_reference' => $withdrawal->transfer_reference,
             'asked_at' => LocalTime::show($withdrawal->created_at, 'datetime') ?: null,
             'can_decide' => $operator && $withdrawal->isOpen() ? '1' : '0',
-            'can_cancel' => $withdrawal->isOpen() ? '1' : '0',
+            'can_cancel' => $withdrawal->canCancel() ? '1' : '0',
         ];
     }
 }

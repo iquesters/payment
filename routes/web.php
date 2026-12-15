@@ -40,12 +40,13 @@ Route::middleware(['web', 'auth'])->group(function () use ($ulid) {
         // Giving to an organisation (its public page's "Donate"): the form, then an order and the pay page.
         Route::get('donate/{uid}', [DonationController::class, 'show'])->where('uid', $ulid)->name('payment.donate');
         Route::post('donate/{uid}', [DonationController::class, 'store'])->where('uid', $ulid)->name('payment.donate.store');
-
-        // My payments (generic table payment-mine-table): the person's own orders, any organisation.
-        Route::get('payment/mine/data', [MyPaymentsController::class, 'data'])->name('payment.mine.data');
-        Route::get('payment/mine/data/{uid}', [MyPaymentsController::class, 'record'])->where('uid', $ulid)->name('payment.mine.record');
-        Route::get('payment/mine/{uid}/summary', [MyPaymentsController::class, 'summary'])->where('uid', $ulid)->name('payment.mine.summary');
     });
+
+    // My payments (generic table payment-mine-table): the person's own orders, any organisation.
+    // Not behind public_pages: its menu item stays, and the table loads its rows from here.
+    Route::get('payment/mine/data', [MyPaymentsController::class, 'data'])->name('payment.mine.data');
+    Route::get('payment/mine/data/{uid}', [MyPaymentsController::class, 'record'])->where('uid', $ulid)->name('payment.mine.record');
+    Route::get('payment/mine/{uid}/summary', [MyPaymentsController::class, 'summary'])->where('uid', $ulid)->name('payment.mine.summary');
 
     // The screenshot: the buyer and the admins of the order (checked in the controller).
     Route::get('payment/payments/{uid}/proof', [PaymentAdminController::class, 'proof'])->where('uid', $ulid)->name('payment.payments.proof');

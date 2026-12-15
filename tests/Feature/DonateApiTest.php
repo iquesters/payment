@@ -59,6 +59,11 @@ class DonateApiTest extends TestCase
         $this->postJson(self::API.$organisation->uid, ['order' => $order->uid, 'donation_choice' => '2000', 'name' => 'Rahul Sen', 'phone_code' => '+91', 'phone' => '9800000001'])
             ->assertOk()->assertJsonPath('response_schema.data.order_uid', $order->uid)->assertJsonPath('response_schema.data.total', 2000);
         $this->assertSame(1, Order::query()->count());
+
+        // Gone on to pay (or not theirs): refused with the reason, never a new donation's form.
+        app(\Iquesters\Commerce\Services\OrderService::class)->startPayment($order->fresh());
+        $this->getJson(self::API.$organisation->uid.'?order='.$order->uid)->assertStatus(422)
+            ->assertJsonPath('message', 'You have gone on to pay, so this donation can no longer be changed.');
     }
 
     public function test_unverified_and_signed_out(): void

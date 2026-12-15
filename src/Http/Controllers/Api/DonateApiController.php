@@ -35,6 +35,10 @@ class DonateApiController extends Controller
         }
         $user = $request->user();
         $order = $request->query('order') ? DonationOrders::changeable($user, $organisation, (string) $request->query('order')) : null;
+        if ($request->query('order') && ! $order) {
+            // As give() and the website: never a new donation's form in its place.
+            return ApiResponse::validationError([], 'You have gone on to pay, so this donation can no longer be changed.');
+        }
         $verified = Donations::verified($user);
         $form = PaymentForms::donation($organisation, $product);
 
