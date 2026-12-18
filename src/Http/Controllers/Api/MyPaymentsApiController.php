@@ -2,14 +2,15 @@
 
 namespace Iquesters\Payment\Http\Controllers\Api;
 
-use Iquesters\Foundation\Support\PublicSite;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Carbon;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\Support\PublicSite;
 use Iquesters\Foundation\System\Http\ApiResponse;
 use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Http\Controllers\MyPaymentsController;
@@ -79,7 +80,7 @@ class MyPaymentsApiController extends Controller
             return ApiResponse::notFound('Payment not found.');
         }
         if (! $order->isPayable()) {
-            return $this->refuse('This order is '.strtolower($order->statusLabel()).'.');
+            return $this->refuse($order->notPayableReason());
         }
         app(OrderService::class)->startPayment($order, (int) $request->user()->getAuthIdentifier());
 
@@ -98,7 +99,7 @@ class MyPaymentsApiController extends Controller
             return ApiResponse::notFound('Payment not found.');
         }
         if (! $this->online->offeredFor($order)) {
-            return $this->refuse($order->isPaid() ? 'This order is already paid.' : "This order can't be paid online.");
+            return $this->refuse($order->isPaid() || $order->timeUp() ? $order->notPayableReason() : "This order can't be paid online.");
         }
 
         return ApiResponse::success(['url' => CheckoutLinks::for($order, $request->input('return'))], 'Open this page to pay.');
@@ -148,7 +149,9 @@ class MyPaymentsApiController extends Controller
 
     private function card(Order $order): array
     {
-        $toPay = in_array($order->status, [Order::STATUS_AWAITING_PAYMENT, Order::STATUS_REJECTED], true);
+        $open = in_array($order->status, [Order::STATUS_AWAITING_PAYMENT, Order::STATUS_REJECTED], true);
+        // Its time to pay ran out: no longer to pay (it's being cancelled).
+        $toPay = $open && ! $order->timeUp();
 
         return [
             'uid' => $order->uid,
@@ -163,11 +166,15 @@ class MyPaymentsApiController extends Controller
             'status' => $order->status,
             'status_label' => match (true) {
                 $order->status === Order::STATUS_UNDER_REVIEW => 'Being checked',
+                $open && ! $toPay => 'Time ran out',
                 $order->status === Order::STATUS_REJECTED => 'Not accepted, pay again',
                 $toPay => 'To pay',
                 default => $order->statusLabel(),
             },
             'to_pay' => $toPay,
+            // Its time to pay (e.g. an event's time to book): after it, it can't be paid and is
+            // cancelled. Null: no time limit.
+            'pay_by' => $open ? self::utc($order->pay_by) : null,
             'created_at' => self::utc($order->created_at),
             'paid_at' => self::utc($order->paid_at),
         ];
@@ -243,6 +250,6 @@ class MyPaymentsApiController extends Controller
 
     private static function utc(?\DateTimeInterface $at): ?string
     {
-        return $at ? \Illuminate\Support\Carbon::instance($at)->utc()->format('Y-m-d\TH:i:s\Z') : null;
+        return $at ? Carbon::instance($at)->utc()->format('Y-m-d\TH:i:s\Z') : null;
     }
 }

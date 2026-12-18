@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (17 Dec)
+- **An order's time to pay** (commerce `pay_by`, e.g. an event's time to book): the API's payment has `pay_by` (UTC) for a countdown; after it, it's *Time ran out*, not to pay, and payment details, *Continue to payment* and paying online are refused with the reason (`Order::notPayableReason()`).
+
 ### Fixed (review of #13 and #14, issues #15 and #16)
 - **A withdrawal can't be cancelled while it is being sent.** New step *Sending it now* (status `sending`, "Being sent") that the super-admin sets before transferring by hand; the organisation can cancel only while it is waiting, so it can't take the money back and ask for it again. Then *Sent* or *Refuse* as before. Counted as waiting in *Money*.
 - **One payment the gateway refuses no longer stops `payment:sync-online`**: it is logged and skipped, the others are still checked; three refused in a row (the gateway is down) stops until the next run. Any refused one makes the run fail at the end.

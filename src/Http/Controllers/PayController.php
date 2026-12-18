@@ -15,9 +15,9 @@ use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Services\OnlinePayments;
 use Iquesters\Payment\Services\PaymentService;
 use Iquesters\Payment\Support\CheckoutLinks;
+use Iquesters\Payment\Support\OrderChangeLinks;
 use Iquesters\Payment\Support\PaymentAccess;
 use Iquesters\Payment\Support\PaymentForms;
-use Iquesters\Payment\Support\OrderChangeLinks;
 use Iquesters\Payment\Support\ProofFields;
 use Iquesters\Payment\Support\UpiLink;
 
@@ -90,7 +90,7 @@ class PayController extends Controller
     {
         $order = $this->order($request, $uid);
         if (! $order->isPayable()) {
-            return response()->json(['success' => false, 'message' => 'This order is '.strtolower($order->statusLabel()).'.'], 422);
+            return response()->json(['success' => false, 'message' => $order->notPayableReason()], 422);
         }
         app(OrderService::class)->startPayment($order, (int) $request->user()->id);
 
