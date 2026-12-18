@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (18 Dec)
+- **A WhatsApp line for each message to the payer** (details received, confirmed, not accepted, donation due and received), e.g. *Your payment of ₹600.00 for ORD-0001 is confirmed. Thank you, you're all set!* with the pay link; *Recommended* for *Payment confirmed* and *Payment not accepted*. Sent only where iquesters/notifications has WhatsApp set up and the organisation switched the message on (its Notification settings); the buyer's phone (`buyer_phone`) is passed along. The messages to admins stay email only.
+
 ### Fixed (18 Dec)
 - The status of an order whose time ran out reads *Time's up* (was *Time ran out*).
 - **Opening a cancelled order of your own** (18 Dec, UI test): `GET /me/payments/{uid}` answered *not found*, so the pay page said *This payment isn't on your account.* once a booking's time ran out. It now returns the order (status `cancelled`, *Time ran out* when that was why) with the new `not_payable_reason`; the list still leaves cancelled orders out, and paying them is still refused.

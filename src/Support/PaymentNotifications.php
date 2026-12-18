@@ -2,9 +2,11 @@
 
 namespace Iquesters\Payment\Support;
 
-use Iquesters\Foundation\Support\PublicSite;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Iquesters\Commerce\Models\Order;
 use Iquesters\Foundation\Support\LocalTime;
+use Iquesters\Foundation\Support\PublicSite;
 use Iquesters\Foundation\Support\UserModel;
 use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Organisation\Models\OrganisationUserRole;
@@ -56,6 +58,7 @@ class PaymentNotifications
                 'subject' => 'We received your payment details for {{reference}}',
                 'body' => "Dear {{name}},\n\nThank you: we received your payment details for **{{reference}}** ({{amount}}, {{for}}).\n\nThe organisers will check them against their bank statement and confirm by email. You can see the status any time on the [payment page]({{pay_url}}).\n\n{{organisation}}",
             ]],
+            'whatsapp' => ['text' => 'Thank you: we received your payment details for {{reference}} ({{amount}}). The organisers will check them and confirm.', 'link' => '{{pay_url}}'],
         ]);
         $types->register('payment.verified', [
             'label' => 'Payment confirmed',
@@ -67,6 +70,8 @@ class PaymentNotifications
                 'subject' => 'Payment confirmed: {{reference}}',
                 'body' => "Dear {{name}},\n\nYour payment of **{{amount}}** for **{{reference}}** ({{for}}) is confirmed. Thank you!\n\n[See your order]({{pay_url}})\n\n{{organisation}}",
             ]],
+            // By WhatsApp too where the app lists it (notifications setting whatsapp_types).
+            'whatsapp' => ['text' => 'Your payment of {{amount}} for {{reference}} is confirmed. Thank you, you\'re all set!', 'link' => '{{pay_url}}', 'recommended' => true],
         ]);
         $types->register('payment.donation_due', [
             'label' => 'Donation: please pay',
@@ -78,6 +83,7 @@ class PaymentNotifications
                 'subject' => 'Your donation to {{organisation}}: please pay {{amount}}',
                 'body' => "Dear {{name}},\n\nThank you for choosing to support **{{organisation}}**! {{changed}}Your donation of **{{amount}}** (reference **{{reference}}**) is waiting for payment.\n\n[Pay now]({{pay_url}})\n\nPay by UPI on that page, then send the transaction ID (UTR); we email you once the organisers confirm it.\n\n{{organisation}}",
             ]],
+            'whatsapp' => ['text' => 'Thank you for choosing to support {{organisation}}! Your donation of {{amount}} (reference {{reference}}) is waiting for payment.', 'link' => '{{pay_url}}'],
         ]);
         $types->register('payment.donation_received', [
             'label' => 'Donation received',
@@ -87,7 +93,7 @@ class PaymentNotifications
             'sample' => ['for' => 'Donation to Riverside Alumni Association', 'amount' => '₹1,000'] + $sample,
             'defaults' => ['email' => [
                 'subject' => 'Thank you for your donation to {{organisation}}',
-                'body' => "Dear {{name}},
+                'body' => 'Dear {{name}},
 
 Your donation of **{{amount}}** to **{{organisation}}** has been received. Thank you for your support!
 
@@ -96,8 +102,9 @@ Reference: **{{reference}}**. Please keep this email for your records.
 [See your donation]({{pay_url}})
 
 With gratitude,
-{{organisation}}",
+{{organisation}}',
             ]],
+            'whatsapp' => ['text' => 'Thank you for your donation of {{amount}} to {{organisation}} (reference {{reference}}). It is received.', 'link' => '{{pay_url}}'],
         ]);
         $withdrawal = ['name' => 'Name', 'organisation' => 'Organisation', 'reference' => 'Withdrawal number', 'amount' => 'Amount', 'money_url' => 'Money page link'];
         $withdrawalSample = ['name' => 'Rahul Sen', 'organisation' => 'Riverside Alumni Association', 'reference' => 'WD-0001', 'amount' => '₹25,000', 'money_url' => url('/payment/money')];
@@ -144,6 +151,7 @@ With gratitude,
                 'subject' => 'Payment for {{reference}} not accepted',
                 'body' => "Dear {{name}},\n\nThe payment details you sent for **{{reference}}** ({{amount}}) were not accepted:\n\n> {{reason}}\n\nPlease check and [send the details again]({{pay_url}}). If you have already paid, reply to this email.\n\n{{organisation}}",
             ]],
+            'whatsapp' => ['text' => 'The payment details for {{reference}} ({{amount}}) were not accepted: {{reason}}. Please check and send them again.', 'link' => '{{pay_url}}', 'recommended' => true],
         ]);
     }
 
@@ -218,7 +226,7 @@ With gratitude,
     }
 
     /** A donation was made (or its amount changed) and waits for payment: the amount and the pay link. */
-    public static function donationMade(\Iquesters\Commerce\Models\Order $order, bool $changed = false): void
+    public static function donationMade(Order $order, bool $changed = false): void
     {
         self::toBuyer('payment.donation_due', $order->loadMissing('organisation'), [
             'changed' => $changed ? 'Your donation is now updated. ' : '',
@@ -232,11 +240,13 @@ With gratitude,
             return;
         }
         $money = ($order->currency === 'INR' ? '₹' : $order->currency.' ').number_format((float) $order->total, 2);
-        $buyer = $order->user_id ? \Illuminate\Support\Facades\DB::table('users')->where('id', $order->user_id)->first(['name', 'email']) : null;
+        $buyer = $order->user_id ? DB::table('users')->where('id', $order->user_id)->first(['name', 'email']) : null;
 
         (self::SENDER)::send($type, $order->organisation_id, [
             'email' => $order->buyer_email ?: $buyer?->email,
             'name' => $order->buyer_name ?: $buyer?->name,
+            // For WhatsApp, where the app sends this message by WhatsApp too.
+            'phone' => $order->buyer_phone,
             'user_id' => $order->user_id,
         ], [
             'name' => $order->buyer_name ?: ($buyer?->name ?? ''),
