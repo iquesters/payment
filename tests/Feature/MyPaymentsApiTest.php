@@ -63,8 +63,9 @@ class MyPaymentsApiTest extends TestCase
         $this->travel(26)->minutes();
         app(OrderService::class)->cancel($order->fresh(), 'Not paid in time');
         $detail = $this->getJson('/api/payment/v1/me/payments/'.$order->uid)->assertOk()->json('response_schema.data');
-        $this->assertSame(['cancelled', 'Time ran out', false, 'The time to pay ran out, so this order is cancelled. Please contact the organisers.'],
-            [$detail['status'], $detail['status_label'], $detail['can_pay'], $detail['not_payable_reason']]);
+        $this->assertSame(['cancelled', "Time's up", false], [$detail['status'], $detail['status_label'], $detail['can_pay']]);
+        $this->assertStringStartsWith("Time's up! This was held for you", $detail['not_payable_reason']);
+        $this->assertStringEndsWith("send the organisers your reference {$order->reference}.", $detail['not_payable_reason']);
         $this->assertNull($detail['pay_by']);
     }
 

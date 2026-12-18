@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed (18 Dec)
+- The status of an order whose time ran out reads *Time's up* (was *Time ran out*).
 - **Opening a cancelled order of your own** (18 Dec, UI test): `GET /me/payments/{uid}` answered *not found*, so the pay page said *This payment isn't on your account.* once a booking's time ran out. It now returns the order (status `cancelled`, *Time ran out* when that was why) with the new `not_payable_reason`; the list still leaves cancelled orders out, and paying them is still refused.
 
 ### Added (17 Dec)

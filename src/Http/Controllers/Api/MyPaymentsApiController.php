@@ -171,7 +171,7 @@ class MyPaymentsApiController extends Controller
             'status' => $order->status,
             'status_label' => match (true) {
                 $order->status === Order::STATUS_UNDER_REVIEW => 'Being checked',
-                ($open && ! $toPay) || $order->ranOutOfTime() => 'Time ran out',
+                ($open && ! $toPay) || $order->ranOutOfTime() => "Time's up",
                 $order->status === Order::STATUS_REJECTED => 'Not accepted, pay again',
                 $toPay => 'To pay',
                 default => $order->statusLabel(),
