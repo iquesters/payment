@@ -41,6 +41,31 @@ class MyPaymentsApiTest extends TestCase
         // Someone else's order: not found.
         $this->getJson('/api/payment/v1/me/payments/'.$theirs->uid)->assertNotFound();
         $this->postJson('/api/payment/v1/me/payments/'.$theirs->uid.'/start')->assertNotFound();
+
+        // My cancelled order is out of the list, but opening it says what happened (not "not found").
+        $this->getJson('/api/payment/v1/me/payments/'.$cancelled->uid)->assertOk()
+            ->assertJsonPath('response_schema.data.status', 'cancelled')
+            ->assertJsonPath('response_schema.data.can_pay', false)
+            ->assertJsonPath('response_schema.data.not_payable_reason', 'This order is cancelled.');
+        $this->postJson('/api/payment/v1/me/payments/'.$cancelled->uid.'/start')->assertNotFound();
+    }
+
+    public function test_an_order_cancelled_when_its_time_to_pay_ran_out_says_so(): void
+    {
+        $club = $this->makeOrganisation('Alpha Alumni');
+        $me = $this->makeUser();
+        $order = $this->makeOrder($club, $me, 400);
+        app(OrderService::class)->payBy($order, now()->addMinutes(25));
+        Sanctum::actingAs($me);
+        $this->assertNull($this->getJson('/api/payment/v1/me/payments/'.$order->uid)->json('response_schema.data.not_payable_reason'));
+
+        // The time runs out and the order is cancelled (as the event's booking job does).
+        $this->travel(26)->minutes();
+        app(OrderService::class)->cancel($order->fresh(), 'Not paid in time');
+        $detail = $this->getJson('/api/payment/v1/me/payments/'.$order->uid)->assertOk()->json('response_schema.data');
+        $this->assertSame(['cancelled', 'Time ran out', false, 'The time to pay ran out, so this order is cancelled. Please contact the organisers.'],
+            [$detail['status'], $detail['status_label'], $detail['can_pay'], $detail['not_payable_reason']]);
+        $this->assertNull($detail['pay_by']);
     }
 
     public function test_paying_in_the_app_go_on_to_pay_then_send_the_transaction_id(): void

@@ -64,7 +64,8 @@ class MyPaymentsApiController extends Controller
     /** One order: its items, the payments sent for it, and how to pay it (when it is still to pay). */
     public function show(Request $request, string $uid): JsonResponse
     {
-        $order = $this->find($request, $uid);
+        // Also a cancelled one (e.g. its time to pay ran out), so the page can say why.
+        $order = $this->find($request, $uid, cancelled: true);
         if (! $order) {
             return ApiResponse::notFound('Payment not found.');
         }
@@ -142,9 +143,13 @@ class MyPaymentsApiController extends Controller
             ->where('status', '!=', Order::STATUS_CANCELLED);
     }
 
-    private function find(Request $request, string $uid): ?Order
+    private function find(Request $request, string $uid, bool $cancelled = false): ?Order
     {
-        return $this->mine($request)->where('uid', $uid)->with(['organisation', 'lines'])->first();
+        $query = $cancelled
+            ? Order::query()->where('user_id', (int) $request->user()->getAuthIdentifier())
+            : $this->mine($request);
+
+        return $query->where('uid', $uid)->with(['organisation', 'lines'])->first();
     }
 
     private function card(Order $order): array
@@ -166,7 +171,7 @@ class MyPaymentsApiController extends Controller
             'status' => $order->status,
             'status_label' => match (true) {
                 $order->status === Order::STATUS_UNDER_REVIEW => 'Being checked',
-                $open && ! $toPay => 'Time ran out',
+                ($open && ! $toPay) || $order->ranOutOfTime() => 'Time ran out',
                 $order->status === Order::STATUS_REJECTED => 'Not accepted, pay again',
                 $toPay => 'To pay',
                 default => $order->statusLabel(),
@@ -205,6 +210,8 @@ class MyPaymentsApiController extends Controller
             ])->all(),
             // Still to pay: whether it may change first (then "Continue to payment" fixes it), and the UPI details.
             'can_pay' => $order->isPayable(),
+            // Why not, for the payer (paid, time ran out, cancelled…); null when it can be paid.
+            'not_payable_reason' => $order->isPayable() ? null : $order->notPayableReason(),
             'changeable' => $order->isChangeable(),
             // Online (Razorpay), confirmed at once: what they pay, and the fee in it when the payer bears it.
             // POST …/checkout gives the page to open.

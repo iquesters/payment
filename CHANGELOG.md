@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (18 Dec)
+- **Opening a cancelled order of your own** (18 Dec, UI test): `GET /me/payments/{uid}` answered *not found*, so the pay page said *This payment isn't on your account.* once a booking's time ran out. It now returns the order (status `cancelled`, *Time ran out* when that was why) with the new `not_payable_reason`; the list still leaves cancelled orders out, and paying them is still refused.
+
 ### Added (17 Dec)
 - **An order's time to pay** (commerce `pay_by`, e.g. an event's time to book): the API's payment has `pay_by` (UTC) for a countdown; after it, it's *Time ran out*, not to pay, and payment details, *Continue to payment* and paying online are refused with the reason (`Order::notPayableReason()`).
 
