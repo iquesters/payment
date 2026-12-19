@@ -4,6 +4,8 @@ namespace Iquesters\Payment\Tests\Feature;
 
 use Iquesters\Commerce\Models\Product;
 use Iquesters\Commerce\Services\OrderService;
+use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Support\Donations;
 use Iquesters\Payment\Tests\TestCase;
 
@@ -50,6 +52,19 @@ class MyPaymentsTest extends TestCase
         // Someone else's order: not found.
         $this->actingAs($me)->get('/payment/mine/'.$theirs->uid.'/summary')->assertNotFound();
         $this->actingAs($me)->getJson('/payment/mine/data/'.$theirs->uid)->assertNotFound();
+    }
+
+    public function test_with_the_public_pages_off_my_payments_still_lists_my_orders(): void
+    {
+        ConfProvider::from(Module::PAYMENT)->update(['public_pages' => false]);
+        $me = $this->makeUser();
+        $order = $this->makeOrder($this->makeOrganisation('Alpha Alumni'), $me, 600);
+
+        // The menu item stays, so its table's rows and record still load.
+        $this->actingAs($me)->getJson('/payment/mine/data')->assertOk()->assertJsonFragment(['uid' => $order->uid]);
+        $this->getJson('/payment/mine/data/'.$order->uid)->assertOk();
+        // The attendee pages themselves are off here.
+        $this->get('/pay/'.$order->uid)->assertNotFound();
     }
 
     public function test_everyone_signed_in_gets_the_menu_item(): void
