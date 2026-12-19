@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (19 Dec)
+- **Old links (ULIDs) are converted only while this module's uid migration has run**: not before `migrate`, and not after a rollback, when a redirect to the new uid found nothing (foundation `Uid::acceptLegacyFor()` with the migration's name).
+
 ### Added (18 Dec)
 - **A WhatsApp line for each message to the payer** (details received, confirmed, not accepted, donation due and received), e.g. *Your payment of ₹600.00 for ORD-0001 is confirmed. Thank you, you're all set!* with the pay link; *Recommended* for *Payment confirmed* and *Payment not accepted*. Sent only where iquesters/notifications has WhatsApp set up and the organisation switched the message on (its Notification settings); the buyer's phone (`buyer_phone`) is passed along. The messages to admins stay email only.
 

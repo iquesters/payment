@@ -34,7 +34,7 @@ class PaymentServiceProvider extends BaseServiceProvider
         parent::boot();
 
         // Uids are UUIDv7 now (foundation Support\Uid): old links with their ULIDs still work.
-        \Iquesters\Foundation\Support\Uid::acceptLegacyFor('Iquesters\\Payment\\Http\\Controllers');
+        \Iquesters\Foundation\Support\Uid::acceptLegacyFor('Iquesters\\Payment\\Http\\Controllers', '2026_12_09_000002_payment_uids_to_uuid7');
 
         // Merging accounts (foundation AccountLifecycle): payments move to the kept account.
         \Iquesters\Payment\Support\AccountData::register();
