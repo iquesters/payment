@@ -5,8 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (review of #17, 19 Dec)
+- **Needs user-interface 2.11, organisation 2.6 and commerce 2.3** (`composer.json`): it uses what those releases add, so an older one is no longer accepted.
+
 ### Fixed (19 Dec)
 - **Old links (ULIDs) are converted only while this module's uid migration has run**: not before `migrate`, and not after a rollback, when a redirect to the new uid found nothing (foundation `Uid::acceptLegacyFor()` with the migration's name).
+
+### Added (19 Dec): reports
+- **Numbers on the Payment dashboard** (`Reports\PaymentNumbers`): *Received* (confirmed this month), *Received so far*, *To check* and *You can withdraw*.
+- **Two reports** (shown by `iquesters/report`): **Payments** (`Reports\PaymentsReport`: every payment, how it was paid, UTR, who checked it; filters Status and How they paid; charts over time and by way of paying; a row opens the payment) and **Online money** (`Reports\MoneyReport`: the ledger: payments received, fees, refunds, withdrawals; totals Received, Fees, Refunds, Withdrawn, Net; cards Coming, Sent to you, You can withdraw).
+
+### Added (19 Dec)
+- **The phone box on Donate**: the country code in the mobile's box, and *Verify* on the donor's own email and mobile (`codeField`, `verify: "self"`).
 
 ### Added (18 Dec)
 - **A WhatsApp line for each message to the payer** (details received, confirmed, not accepted, donation due and received), e.g. *Your payment of ₹600.00 for ORD-0001 is confirmed. Thank you, you're all set!* with the pay link; *Recommended* for *Payment confirmed* and *Payment not accepted*. Sent only where iquesters/notifications has WhatsApp set up and the organisation switched the message on (its Notification settings); the buyer's phone (`buyer_phone`) is passed along. The messages to admins stay email only.

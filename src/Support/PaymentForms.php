@@ -4,10 +4,13 @@ namespace Iquesters\Payment\Support;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Iquesters\Commerce\Models\Product;
+use Iquesters\Foundation\Support\Phone;
+use Iquesters\Foundation\Support\Uid;
+use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Models\PayoutAccount;
 use Iquesters\Payment\Services\FeeCalculator;
-use Iquesters\Foundation\Support\Uid;
 
 /** The payment module's form schemas (payment:seed rebuilds them). */
 class PaymentForms
@@ -57,7 +60,7 @@ class PaymentForms
     }
 
     /** Make (or bring up to date) an organisation's payment-details form. */
-    public static function syncProof(\Iquesters\Organisation\Models\Organisation $organisation): string
+    public static function syncProof(Organisation $organisation): string
     {
         $slug = self::proofSlug($organisation->uid);
         self::upsert($slug, 'Payment details: '.$organisation->name, self::proof(ProofFields::for((int) $organisation->id)));
@@ -66,13 +69,13 @@ class PaymentForms
     }
 
     /** An organisation's donation form: payment-donation-{organisation uid}. */
-    public static function donationSlug(\Iquesters\Organisation\Models\Organisation $organisation): string
+    public static function donationSlug(Organisation $organisation): string
     {
         return 'payment-donation-'.strtolower($organisation->uid);
     }
 
     /** Make (or bring up to date) an organisation's donation form, from its donation product. */
-    public static function syncDonation(\Iquesters\Organisation\Models\Organisation $organisation, \Iquesters\Commerce\Models\Product $product): string
+    public static function syncDonation(Organisation $organisation, Product $product): string
     {
         $slug = self::donationSlug($organisation);
         self::upsert($slug, Donations::label().': '.$organisation->name, self::donation($organisation, $product));
@@ -85,7 +88,7 @@ class PaymentForms
      * suggested amounts as buttons, or "Other amount"), then who gives: name, the
      * account's email (verified), mobile, optional gender and address.
      */
-    public static function donation(\Iquesters\Organisation\Models\Organisation $organisation, \Iquesters\Commerce\Models\Product $product): array
+    public static function donation(Organisation $organisation, Product $product): array
     {
         $limits = $product->amountLimits();
         $amount = ['id' => 'amount', 'type' => 'number', 'min' => $limits['min'], 'step' => '1', 'helperText' => $product->amountLimitsText().'.']
@@ -119,9 +122,10 @@ class PaymentForms
                 ...$fields,
                 ['id' => 'donor', 'type' => 'section', 'label' => 'Your details', 'description' => 'For the organisers\' records; we email you when your donation is received.'],
                 ['id' => 'name', 'label' => 'Full name', 'type' => 'text', 'required' => true, 'maxLength' => 255],
-                ['id' => 'email', 'label' => 'Email', 'type' => 'email', 'readonly' => true, 'helperText' => 'Your account\'s email: the confirmation goes here.'],
-                ['id' => 'phone_code', 'label' => 'Country code', 'type' => 'select', 'default' => '+91', 'options' => \Iquesters\Foundation\Support\Phone::options()],
-                ['id' => 'phone', 'label' => 'Mobile', 'type' => 'tel', 'required' => true, 'maxLength' => 20, 'placeholder' => 'e.g. 98000 00000'],
+                // Their own email and mobile: Verify, then a tick (user-interface "verify": "self").
+                ['id' => 'email', 'label' => 'Email', 'type' => 'email', 'readonly' => true, 'helperText' => 'Your account\'s email: the confirmation goes here.', 'verify' => 'self'],
+                ['id' => 'phone_code', 'label' => 'Country code', 'type' => 'select', 'default' => '+91', 'options' => Phone::options()],
+                ['id' => 'phone', 'label' => 'Mobile', 'type' => 'tel', 'required' => true, 'maxLength' => 20, 'placeholder' => 'e.g. 98000 00000', 'codeField' => 'phone_code', 'verify' => 'self'],
                 ['id' => 'gender', 'label' => 'Gender (optional)', 'type' => 'select', 'options' => self::choices(Donations::GENDERS)],
                 ['id' => 'address', 'label' => 'Address (optional)', 'type' => 'textarea', 'rows' => 2, 'maxLength' => 500],
                 // Set when changing a donation not yet paid (its order).

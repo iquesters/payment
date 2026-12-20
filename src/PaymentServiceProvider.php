@@ -5,13 +5,24 @@ namespace Iquesters\Payment;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Event;
 use Iquesters\Commerce\Events\OrderPaid;
+use Iquesters\Foundation\Reporting\DashboardNumbers;
+use Iquesters\Foundation\Reporting\Report;
 use Iquesters\Foundation\Support\PublicSite;
+use Iquesters\Foundation\Support\Uid;
 use Iquesters\Foundation\System\Providers\BaseServiceProvider;
+use Iquesters\Organisation\Support\PublicPage;
 use Iquesters\Payment\Contracts\MoneyHold;
 use Iquesters\Payment\Gateway\OnlineGateway;
 use Iquesters\Payment\Gateway\RazorpayGateway;
 use Iquesters\Payment\Listeners\MakeReceipt;
+use Iquesters\Payment\Reports\MoneyReport;
+use Iquesters\Payment\Reports\PaymentNumbers;
+use Iquesters\Payment\Reports\PaymentsReport;
 use Iquesters\Payment\Services\MoneyHolds;
+use Iquesters\Payment\Support\AccountData;
+use Iquesters\Payment\Support\Donations;
+use Iquesters\Payment\Support\OrderChangeLinks;
+use Iquesters\Payment\Support\PaymentNotifications;
 
 class PaymentServiceProvider extends BaseServiceProvider
 {
@@ -27,6 +38,10 @@ class PaymentServiceProvider extends BaseServiceProvider
 
         // What holds an order's money: the modules that tag a MoneyHold.
         $this->app->singleton(MoneyHolds::class, fn ($app) => new MoneyHolds(fn () => $app->tagged(MoneyHold::TAG)));
+
+        // Its numbers on the module's dashboard, and its reports (drawn by iquesters/report, if installed).
+        $this->app->tag([PaymentNumbers::class], DashboardNumbers::TAG);
+        $this->app->tag([PaymentsReport::class, MoneyReport::class], Report::TAG);
     }
 
     public function boot(): void
@@ -34,13 +49,13 @@ class PaymentServiceProvider extends BaseServiceProvider
         parent::boot();
 
         // Uids are UUIDv7 now (foundation Support\Uid): old links with their ULIDs still work.
-        \Iquesters\Foundation\Support\Uid::acceptLegacyFor('Iquesters\\Payment\\Http\\Controllers', '2026_12_09_000002_payment_uids_to_uuid7');
+        Uid::acceptLegacyFor('Iquesters\\Payment\\Http\\Controllers', '2026_12_09_000002_payment_uids_to_uuid7');
 
         // Merging accounts (foundation AccountLifecycle): payments move to the kept account.
-        \Iquesters\Payment\Support\AccountData::register();
+        AccountData::register();
 
         // Its messages (payment details received, confirmed, not accepted), when notifications is installed.
-        \Iquesters\Payment\Support\PaymentNotifications::register();
+        PaymentNotifications::register();
 
         // Every paid order gets its receipt number at once, so the numbers follow the payments.
         Event::listen(OrderPaid::class, MakeReceipt::class);
@@ -49,10 +64,10 @@ class PaymentServiceProvider extends BaseServiceProvider
         $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command('payment:sync-online')->everyTenMinutes()->withoutOverlapping());
 
         // The organisation's public page (/o/{uid}): "Donate" (setting donation_label), when it has a donation on sale.
-        if (class_exists(\Iquesters\Organisation\Support\PublicPage::class)) {
-            $page = app(\Iquesters\Organisation\Support\PublicPage::class);
-            $page->action('donate', fn ($organisation, $user) => \Iquesters\Payment\Support\Donations::product($organisation) ? [
-                'label' => \Iquesters\Payment\Support\Donations::label(),
+        if (class_exists(PublicPage::class)) {
+            $page = app(PublicPage::class);
+            $page->action('donate', fn ($organisation, $user) => Donations::product($organisation) ? [
+                'label' => Donations::label(),
                 'url' => PublicSite::route('payment.donate', $organisation->uid),
                 'icon' => 'fa-heart',
                 'variant' => 'outline',
@@ -61,7 +76,7 @@ class PaymentServiceProvider extends BaseServiceProvider
         }
 
         // The pay page's "Change donation" (until they go on to pay): the donate form, filled in.
-        \Iquesters\Payment\Support\OrderChangeLinks::register(\Iquesters\Payment\Support\Donations::SOURCE, fn ($order) => $order->organisation
+        OrderChangeLinks::register(Donations::SOURCE, fn ($order) => $order->organisation
             ? PublicSite::route('payment.donate', ['uid' => $order->organisation->uid, 'order' => $order->uid])
             : null, 'Change donation');
 
