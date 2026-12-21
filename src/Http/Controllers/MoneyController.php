@@ -75,7 +75,7 @@ class MoneyController extends Controller
     public function data(Request $request, string $uid): JsonResponse
     {
         $organisation = $this->organisation($request, $uid);
-        $query = LedgerEntry::query()->with('order:id,reference,buyer_name')->where('organisation_id', $organisation->id);
+        $query = LedgerEntry::real(LedgerEntry::query())->with('order:id,reference,buyer_name')->where('organisation_id', $organisation->id);
         $offset = max(0, (int) $request->query('offset', 0));
         $length = min(100, max(1, (int) $request->query('length', 25)));
         $total = (clone $query)->count();

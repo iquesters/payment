@@ -6,12 +6,14 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Commerce\Services\OrderService;
+use Iquesters\Foundation\Reporting\ReportScope;
 use Iquesters\Payment\Gateway\GatewayException;
 use Iquesters\Payment\Models\GatewayMessage;
 use Iquesters\Payment\Models\GatewayOrder;
 use Iquesters\Payment\Models\LedgerEntry;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
+use Iquesters\Payment\Reports\MoneyReport;
 use Iquesters\Payment\Services\Ledger;
 use Iquesters\Payment\Services\OnlinePayments;
 use Iquesters\Payment\Support\CheckoutLinks;
@@ -68,11 +70,11 @@ class OnlinePaymentTest extends TestCase
         $order = $this->makeOrder($club, $buyer, 600);
 
         $page = $this->get(CheckoutLinks::for($order, '/pay/'.$order->uid))->assertOk()
-            ->assertSee('Pay ₹600')->assertSee('checkout.razorpay.com')->assertSee('rzp_test_ABC123')->assertSee('Test mode');
+            ->assertSee('Pay ₹600')->assertSee('checkout.razorpay.com')->assertSee('rzp_live_ABC123')->assertDontSee('Test mode');
         // The secret never reaches the page.
         $page->assertDontSee($this->keySecret);
         $row = GatewayOrder::query()->sole();
-        $this->assertSame([GatewayOrder::STATUS_CREATED, '600.00', 'rzp_test_ABC123'], [$row->status, $row->amount, $row->account]);
+        $this->assertSame([GatewayOrder::STATUS_CREATED, '600.00', 'rzp_live_ABC123'], [$row->status, $row->amount, $row->account]);
         Http::assertSent(fn (Request $r) => $r->url() === 'https://api.razorpay.com/v1/orders' && $r['amount'] === 60000 && $r['receipt'] === 'TTV-MEET-0001' && $r->hasHeader('Authorization'));
         // Going on to pay fixed the order.
         $this->assertFalse($order->fresh()->isChangeable());
@@ -358,6 +360,30 @@ class OnlinePaymentTest extends TestCase
         $this->webhook('refund.processed', $refund('rfnd_2', 99999), 'evt_c')->assertOk();
         $this->assertSame(['600.00', -14.16], [$row->fresh()->refunded, app(Ledger::class)->balance($club->id)['balance']]);
         $this->assertSame(0.0, app(Ledger::class)->balance($club->id)['available']);
+    }
+
+    public function test_a_payment_with_test_keys_pays_the_order_but_is_no_money(): void
+    {
+        $club = $this->makeOrganisation();
+        $this->takesOnline($club);
+        $this->razorpayOn(['razorpay_key_id' => 'rzp_test_ABC123']);
+        $order = $this->makeOrder($club, $this->makeUser());
+        $this->get(CheckoutLinks::for($order))->assertOk()->assertSee('Test mode');
+        $row = $this->paidOnline($order);
+        $this->assertTrue($order->fresh()->isPaid());
+        $none = ['collected' => 0.0, 'fees' => 0.0, 'refunded' => 0.0, 'withdrawn' => 0.0, 'waiting' => 0.0, 'balance' => 0.0, 'available' => 0.0, 'upcoming' => 0.0];
+        $this->assertEquals($none, app(Ledger::class)->balance($club->id));
+
+        // Live now: only what is paid with the live keys counts, a refund of the test payment too.
+        $this->paymentConf(['razorpay_key_id' => 'rzp_live_ABC123']);
+        $this->paidOnline($this->makeOrder($club, $this->makeUser(), 1000));
+        $this->webhook('refund.processed', ['refund' => ['id' => 'rfnd_t', 'payment_id' => $row->gateway_payment_id, 'amount' => 60000]])->assertOk();
+        $balance = app(Ledger::class)->balance($club->id);
+        $this->assertSame([1000.0, 0.0, 976.4], [$balance['collected'], $balance['refunded'], $balance['balance']]);
+
+        // The Money page's list and the report: the live payment and its fee.
+        $this->assertCount(2, $this->actingAs($this->makeUser('super-admin'))->getJson('/payment/money/'.$club->uid.'/data')->assertOk()->json('response_schema.data'));
+        $this->assertSame(2, (new MoneyReport)->query(new ReportScope([$club->id]))->count());
     }
 
     public function test_a_failed_try_is_noted_and_can_be_tried_again(): void

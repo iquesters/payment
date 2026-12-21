@@ -34,6 +34,7 @@ class Ledger
     }
 
     /**
+     * Payments made with the gateway's test keys aren't counted.
      * waiting: asked for, not sent yet; available: can be withdrawn now;
      * upcoming: still within the days money is held.
      *
@@ -41,7 +42,7 @@ class Ledger
      */
     public function balance(int $organisationId): array
     {
-        $entries = fn () => LedgerEntry::query()->where('organisation_id', $organisationId);
+        $entries = fn () => LedgerEntry::real(LedgerEntry::query())->where('organisation_id', $organisationId);
         $sums = $entries()->selectRaw('type, sum(amount) as total')->groupBy('type')->pluck('total', 'type')->map(fn ($v) => (float) $v);
         $withdrawals = Withdrawal::query()->where('organisation_id', $organisationId)
             ->selectRaw('status, sum(amount) as total')->groupBy('status')->pluck('total', 'status');

@@ -2,10 +2,12 @@
 
 namespace Iquesters\Payment\Models;
 
+use Illuminate\Contracts\Database\Query\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Foundation\Support\Uid;
+use Iquesters\Payment\Gateway\RazorpayGateway;
 
 /**
  * One movement of an organisation's online money: added (+) or taken (-). Rows
@@ -57,6 +59,22 @@ class LedgerEntry extends Model
     public function withdrawal(): BelongsTo
     {
         return $this->belongsTo(Withdrawal::class);
+    }
+
+    /**
+     * Only real money: without what was paid with the gateway's test keys (no money moved).
+     * Every sum or list of the ledger goes through this.
+     *
+     * @template T of Builder
+     *
+     * @param  T  $query  on payment_ledger
+     * @return T
+     */
+    public static function real(Builder $query): Builder
+    {
+        return $query->whereNotExists(fn ($q) => $q->selectRaw('1')->from('payment_gateway_orders')
+            ->whereColumn('payment_gateway_orders.payment_id', 'payment_ledger.payment_id')
+            ->where('payment_gateway_orders.account', 'like', RazorpayGateway::TEST_KEY.'%'));
     }
 
     public function label(): string

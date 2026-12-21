@@ -308,6 +308,7 @@ class MoneyTest extends TestCase
         $this->actingAs($this->memberOf($this->club, 'admin'))->get('/payment/online')->assertForbidden();
         $this->putJson('/payment/online', $this->settings())->assertForbidden();
 
+        $this->paymentConf(['razorpay_key_id' => 'rzp_test_ABC123']);
         $this->actingAs($this->makeUser('super-admin'));
         $this->get('/payment/online')->assertOk()->assertSee('rzp_test_ABC123')->assertSee('/payment/webhooks/razorpay')->assertSee('Test keys')
             ->assertDontSee($this->keySecret)->assertDontSee($this->hookSecret);

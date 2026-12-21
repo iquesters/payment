@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (review, 21 Dec)
+- **Payments made with Razorpay's test keys are no longer counted as money**: they pay the order, but are left out of an organisation's balance, what it can withdraw, its Money page and the *Online money* report (`LedgerEntry::real()`; also for test payments made before).
+
 ### Fixed (review of #17, 19 Dec)
 - **Needs user-interface 2.11, organisation 2.6 and commerce 2.3** (`composer.json`): it uses what those releases add, so an older one is no longer accepted.
 

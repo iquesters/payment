@@ -40,7 +40,7 @@ class MoneyReport extends Report
 
     public function query(ReportScope $scope): Builder
     {
-        return DB::table('payment_ledger')
+        return LedgerEntry::real(DB::table('payment_ledger'))
             ->join('organisations', 'organisations.id', '=', 'payment_ledger.organisation_id')
             ->leftJoin('orders', 'orders.id', '=', 'payment_ledger.order_id')
             ->whereIn('payment_ledger.organisation_id', $scope->organisationIds);

@@ -34,7 +34,7 @@ trait UsesRazorpay
     {
         $this->paymentConf($conf + [
             'razorpay_enabled' => true,
-            'razorpay_key_id' => 'rzp_test_ABC123',
+            'razorpay_key_id' => 'rzp_live_ABC123',
             'razorpay_key_secret' => $this->keySecret,
             'razorpay_webhook_secret' => $this->hookSecret,
         ]);

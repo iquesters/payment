@@ -23,6 +23,9 @@ class RazorpayGateway implements OnlineGateway
 
     public const API = 'https://api.razorpay.com/v1';
 
+    /** How the public id of its test keys starts. */
+    public const TEST_KEY = 'rzp_test_';
+
     private const KINDS = [
         'payment.captured' => GatewayEvent::PAID,
         'order.paid' => GatewayEvent::PAID,
@@ -44,7 +47,7 @@ class RazorpayGateway implements OnlineGateway
 
     public function isTest(): bool
     {
-        return str_starts_with($this->account(), 'rzp_test_');
+        return str_starts_with($this->account(), self::TEST_KEY);
     }
 
     public function account(): string
