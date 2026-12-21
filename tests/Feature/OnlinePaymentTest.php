@@ -386,6 +386,40 @@ class OnlinePaymentTest extends TestCase
         $this->assertSame(2, (new MoneyReport)->query(new ReportScope([$club->id]))->count());
     }
 
+    public function test_a_refund_told_before_its_payment_is_still_taken(): void
+    {
+        $this->razorpayOn();
+        $club = $this->makeOrganisation();
+        $this->takesOnline($club);
+        $online = app(OnlinePayments::class);
+        $refund = fn (string $id, array $payment, int $amount) => ['refund' => ['id' => $id, 'payment_id' => $payment['id'], 'amount' => $amount]];
+
+        // All of it given back, and Razorpay tells that first.
+        $order = $this->makeOrder($club, $this->makeUser());
+        $row = $online->start($order);
+        $paid = $this->payAtRazorpay($row);
+        $this->razorpayPayments[$paid['id']]['status'] = 'refunded';
+        $this->webhook('refund.processed', $refund('rfnd_1', $paid, 60000), 'evt_1')->assertOk();
+        $this->webhook('payment.captured', ['payment' => $paid], 'evt_2')->assertOk();
+        $this->assertSame([['collection', 600.0], ['gateway_fee', -14.16], ['refund', -600.0]], $this->ledger($club->id));
+        $this->assertSame([GatewayOrder::STATUS_PAID, '600.00'], [$row->fresh()->status, $row->fresh()->refunded]);
+
+        // Razorpay can't be asked just now: not handled, so it is told again and taken then.
+        $row = $online->start($this->makeOrder($club, $this->makeUser()));
+        $paid = $this->payAtRazorpay($row);
+        $this->razorpayDown = true;
+        $this->webhook('refund.processed', $refund('rfnd_2', $paid, 10000), 'evt_3')->assertStatus(500);
+        $this->assertNull(GatewayMessage::query()->where('event_id', 'evt_3')->value('handled_at'));
+        $this->razorpayDown = false;
+        $this->webhook('refund.processed', $refund('rfnd_2', $paid, 10000), 'evt_3')->assertOk();
+        $this->assertSame('100.00', $row->fresh()->refunded);
+
+        // Another use of the same Razorpay account: nothing to do.
+        $this->razorpayPayments['pay_other'] = ['id' => 'pay_other', 'order_id' => 'order_other', 'status' => 'captured', 'amount' => 5000, 'currency' => 'INR'];
+        $this->webhook('refund.processed', $refund('rfnd_3', ['id' => 'pay_other'], 5000), 'evt_4')->assertOk();
+        $this->assertSame(0, LedgerEntry::query()->where('key', 'refund:rfnd_3')->count());
+    }
+
     public function test_a_failed_try_is_noted_and_can_be_tried_again(): void
     {
         $this->razorpayOn();

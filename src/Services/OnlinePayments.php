@@ -172,12 +172,33 @@ class OnlinePayments
         return $gatewayOrder->fresh();
     }
 
-    /** The gateway gave money back: taken from the organisation's money, once. */
+    /**
+     * The gateway gave money back: taken from the organisation's money, once.
+     *
+     * @throws GatewayException when a payment we don't know can't be asked about (to be told again)
+     */
     public function refunded(GatewayRefund $refund): void
     {
-        $found = $refund->id === '' ? null : GatewayOrder::query()->where('gateway_payment_id', $refund->paymentId)->first();
-        if (! $found) {
+        if ($refund->id === '' || $refund->paymentId === '') {
             return;
+        }
+        $find = fn () => GatewayOrder::query()->where('gateway_payment_id', $refund->paymentId)->first();
+        $found = $find();
+        if (! $found) {
+            // The gateway doesn't keep the order of its messages: this one may come before its payment's.
+            // The payment is entered first, then what was given back.
+            $payment = $this->gateway->payment($refund->paymentId);
+            $row = $payment->orderId === '' ? null : GatewayOrder::query()->where('gateway_order_id', $payment->orderId)->first();
+            if (! $row) {
+                return; // Another use of the same gateway account: not ours.
+            }
+            $this->settle($row, $payment->asTaken());
+            $found = $find();
+            if (! $found) {
+                static::logWarning('Refund of a payment that was not taken for its order', ['gateway_order' => $row->uid, 'refund' => $refund->id]);
+
+                return;
+            }
         }
         DB::transaction(function () use ($found, $refund) {
             $row = GatewayOrder::query()->whereKey($found->id)->lockForUpdate()->firstOrFail();

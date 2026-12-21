@@ -9,6 +9,9 @@ final readonly class GatewayPayment
 
     public const AUTHORISED = 'authorized';
 
+    /** Taken, and all of it given back since. */
+    public const REFUNDED = 'refunded';
+
     public function __construct(
         public string $id,
         public string $orderId,
@@ -26,6 +29,14 @@ final readonly class GatewayPayment
     public function isCaptured(): bool
     {
         return $this->status === self::CAPTURED;
+    }
+
+    /** A payment given back, as it was when it was taken. */
+    public function asTaken(): self
+    {
+        return $this->status === self::REFUNDED
+            ? new self($this->id, $this->orderId, self::CAPTURED, $this->amount, $this->currency, $this->fee, $this->method, $this->error)
+            : $this;
     }
 
     public function isAuthorised(): bool
