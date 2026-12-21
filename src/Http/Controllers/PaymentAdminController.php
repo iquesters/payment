@@ -94,7 +94,7 @@ class PaymentAdminController extends Controller
     /** Record section: expected vs paid, UTR, the screenshot, the order. */
     public function summary(Request $request, string $uid): View
     {
-        $payment = $this->find($request, $uid)->load(['order.lines', 'method']);
+        $payment = $this->find($request, $uid)->load(['order.lines', 'method', 'gatewayOrder']);
 
         return view('payment::admin.summary', ['payment' => $payment]);
     }
@@ -190,7 +190,7 @@ class PaymentAdminController extends Controller
             'expected' => $order ? $order->currency.' '.number_format((float) $order->total, 2) : null,
             'amount_label' => $payment->currency.' '.number_format((float) $payment->amount, 2).($mismatch ? ' (≠ order)' : ''),
             'utr' => $payment->utr,
-            'kind' => $payment->kind === PaymentMethod::KIND_CASH ? 'Cash' : 'UPI',
+            'kind' => $payment->kindLabel(),
             'status' => $payment->status,
             'status_label' => $payment->statusLabel(),
             'paid_on' => (\Iquesters\Foundation\Support\LocalTime::date($payment->paid_on) ?: null),

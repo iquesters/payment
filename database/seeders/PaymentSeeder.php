@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Iquesters\Foundation\Database\Seeders\BaseSeeder;
 use Iquesters\Foundation\Models\Module;
 use Iquesters\Payment\Support\PaymentForms;
+use Iquesters\Payment\Support\PaymentTables;
 use Spatie\Permission\Models\Role;
 
 class PaymentSeeder extends BaseSeeder
@@ -15,6 +16,9 @@ class PaymentSeeder extends BaseSeeder
 
     /** Sees My payments (their own orders: donations, passes, memberships). */
     public const USE_PERMISSION = 'view-own-payments';
+
+    /** Super-admins: Razorpay on or off, its keys and the fees. */
+    public const ONLINE_PERMISSION = 'manage-online-payments';
 
     /** Admins manage; everyone signed in (user, member) sees My payments. */
     public const MODULE_ROLES = ['super-admin', 'admin', 'user', 'member'];
@@ -102,6 +106,54 @@ class PaymentSeeder extends BaseSeeder
                 ],
             ],
             [
+                'key' => 'payment-money',
+                'icon' => 'fas fa-wallet',
+                'label' => 'Money',
+                'route' => 'payment.money.index',
+                'permission' => self::MANAGE_PERMISSION,
+            ],
+            [
+                'key' => 'payment-withdrawals',
+                'icon' => 'fas fa-money-bill-transfer',
+                'label' => 'Withdrawals',
+                'permission' => self::MANAGE_PERMISSION,
+                // Money organisations ask for, waiting ones first.
+                'table_schema' => [
+                    'slug' => PaymentTables::WITHDRAWALS,
+                    'name' => 'Withdrawals',
+                    'description' => 'Money collected online, asked for and sent',
+                    'schema' => [
+                        'entity' => 'payment_withdrawals',
+                        'data_url' => '/payment/withdrawals/data',
+                        'record' => [
+                            ['html' => '/payment/withdrawals/{uid}/summary', 'title' => 'Withdrawal'],
+                            ['form' => PaymentForms::WITHDRAWAL_DECISION, 'mode' => 'edit', 'title' => 'Send or refuse', 'when' => ['can_decide' => '1']],
+                            ['form' => PaymentForms::WITHDRAWAL_CANCEL, 'mode' => 'edit', 'title' => 'Cancel', 'when' => ['can_cancel' => '1']],
+                        ],
+                        'dt-options' => [
+                            'columns' => [
+                                ['data' => 'reference', 'title' => 'Withdrawal', 'visible' => true, 'link' => true],
+                                ['data' => 'organisation', 'title' => 'Organisation', 'visible' => true],
+                                ['data' => 'amount_label', 'title' => 'Amount', 'visible' => true],
+                                ['data' => 'to', 'title' => 'To', 'visible' => true, 'orderable' => false],
+                                ['data' => 'status_label', 'title' => 'Status', 'visible' => true],
+                                ['data' => 'transfer_reference', 'title' => 'Bank reference', 'visible' => true, 'orderable' => false],
+                                ['data' => 'asked_at', 'title' => 'Asked', 'visible' => true],
+                            ],
+                            'options' => ['pageLength' => 25, 'order' => [], 'responsive' => true],
+                        ],
+                        'default_view_mode' => 'inbox',
+                    ],
+                ],
+            ],
+            [
+                'key' => 'payment-online',
+                'icon' => 'fas fa-credit-card',
+                'label' => 'Online payments',
+                'route' => 'payment.online.edit',
+                'permission' => self::ONLINE_PERMISSION,
+            ],
+            [
                 'key' => 'payment-settings',
                 'icon' => 'fas fa-gear',
                 'label' => 'Payment settings',
@@ -114,6 +166,7 @@ class PaymentSeeder extends BaseSeeder
     protected array $permissions = [
         self::MANAGE_PERMISSION,
         self::USE_PERMISSION,
+        self::ONLINE_PERMISSION,
     ];
 
     protected function seedCustom(): void

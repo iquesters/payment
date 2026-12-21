@@ -17,12 +17,12 @@
             <div class="fs-6 fw-semibold">{{ $money($order->total) }}</div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="text-muted">{{ $payment->kind === \Iquesters\Payment\Models\PaymentMethod::KIND_CASH ? 'Cash' : 'UPI' }} payment</div>
+            <div class="text-muted">{{ $payment->kindLabel() }} payment</div>
             <div class="fs-6 fw-semibold {{ $mismatch ? 'text-danger' : '' }}">{{ $money($payment->amount) }}</div>
             @if ($mismatch)<div class="text-danger">Differs from the order total</div>@endif
         </div>
         <div class="col-6 col-md-3">
-            <div class="text-muted">UTR</div>
+            <div class="text-muted">{{ $payment->gatewayOrder ? 'Razorpay ID' : 'UTR' }}</div>
             <div class="fw-semibold font-monospace text-break">{{ $payment->utr ?: '—' }}</div>
             <div class="text-muted">{{ \Iquesters\Foundation\Support\LocalTime::date($payment->paid_on) }}</div>
         </div>
@@ -33,6 +33,24 @@
         @if ($payment->reason)<span class="text-muted ms-1">Reason: {{ $payment->reason }}</span>@endif
         @if ($payment->note)<span class="text-muted ms-1">Note: {{ $payment->note }}</span>@endif
     </div>
+
+    {{-- Online: what the payer was charged, the fees, and what the organisation gets. --}}
+    @if ($online = $payment->gatewayOrder)
+        @php
+            $fees = $online->payerBearsFees() ? 0 : (float) $online->gateway_fee + (float) $online->platform_fee;
+        @endphp
+        <dl class="row mb-3" style="max-width: 26rem;">
+            <dt class="col-7 fw-normal text-muted">Paid by the person</dt><dd class="col-5 text-end mb-1">{{ $money($online->amount) }}</dd>
+            @if ($online->payerBearsFees())
+                <dt class="col-7 fw-normal text-muted">Payment fee (paid by them)</dt><dd class="col-5 text-end mb-1">-{{ $money($online->payer_fee) }}</dd>
+            @else
+                <dt class="col-7 fw-normal text-muted">Payment fee with GST</dt><dd class="col-5 text-end mb-1">-{{ $money($online->gateway_fee) }}</dd>
+                @if ((float) $online->platform_fee > 0)<dt class="col-7 fw-normal text-muted">Service fee with GST</dt><dd class="col-5 text-end mb-1">-{{ $money($online->platform_fee) }}</dd>@endif
+            @endif
+            @if ((float) $online->refunded > 0)<dt class="col-7 fw-normal text-muted">Refunded</dt><dd class="col-5 text-end mb-1">-{{ $money($online->refunded) }}</dd>@endif
+            <dt class="col-7">The organisation gets</dt><dd class="col-5 text-end fw-semibold mb-0">{{ $money((float) $online->order_amount - $fees - (float) $online->refunded) }}</dd>
+        </dl>
+    @endif
 
     <div class="mb-3">
         <div class="text-muted">Paid by</div>
@@ -77,6 +95,10 @@
                 <li>{{ $who }} <span class="text-muted">· {{ $details }}</span></li>
             @endforeach
         </ul>
+    @endif
+
+    @if ($order->isPaid() && (float) $order->total > 0)
+        <div class="mb-3"><a href="{{ route('payment.receipt', $order->uid) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary"><i class="fas fa-file-invoice me-1"></i>Receipt</a></div>
     @endif
 
     <div class="text-muted mb-1">Items</div>

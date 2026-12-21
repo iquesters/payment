@@ -5,7 +5,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (review, 21 Dec)
+- **Payments made with Razorpay's test keys are no longer counted as money**: they pay the order, but are left out of an organisation's balance, what it can withdraw, its Money page and the *Online money* report (`LedgerEntry::real()`; also for test payments made before).
+- **A refund told before its payment** (Razorpay doesn't keep the order of its messages) was dropped. The payment is now looked up and entered first, then the refund; when Razorpay can't be asked just then, the message isn't marked handled and is told again.
+
+### Fixed (review of #17, 19 Dec)
+- **Needs user-interface 2.11, organisation 2.6 and commerce 2.3** (`composer.json`): it uses what those releases add, so an older one is no longer accepted.
+
+### Fixed (19 Dec)
+- **Old links (ULIDs) are converted only while this module's uid migration has run**: not before `migrate`, and not after a rollback, when a redirect to the new uid found nothing (foundation `Uid::acceptLegacyFor()` with the migration's name).
+
+### Added (19 Dec): reports
+- **Numbers on the Payment dashboard** (`Reports\PaymentNumbers`): *Received* (confirmed this month), *Received so far*, *To check* and *You can withdraw*.
+- **Two reports** (shown by `iquesters/report`): **Payments** (`Reports\PaymentsReport`: every payment, how it was paid, UTR, who checked it; filters Status and How they paid; charts over time and by way of paying; a row opens the payment) and **Online money** (`Reports\MoneyReport`: the ledger: payments received, fees, refunds, withdrawals; totals Received, Fees, Refunds, Withdrawn, Net; cards Coming, Sent to you, You can withdraw).
+
+### Added (19 Dec)
+- **The phone box on Donate**: the country code in the mobile's box, and *Verify* on the donor's own email and mobile (`codeField`, `verify: "self"`).
+
+### Added (18 Dec)
+- **A WhatsApp line for each message to the payer** (details received, confirmed, not accepted, donation due and received), e.g. *Your payment of ₹600.00 for ORD-0001 is confirmed. Thank you, you're all set!* with the pay link; *Recommended* for *Payment confirmed* and *Payment not accepted*. Sent only where iquesters/notifications has WhatsApp set up and the organisation switched the message on (its Notification settings); the buyer's phone (`buyer_phone`) is passed along. The messages to admins stay email only.
+
+### Fixed (18 Dec)
+- The status of an order whose time ran out reads *Time's up* (was *Time ran out*).
+- **Opening a cancelled order of your own** (18 Dec, UI test): `GET /me/payments/{uid}` answered *not found*, so the pay page said *This payment isn't on your account.* once a booking's time ran out. It now returns the order (status `cancelled`, *Time ran out* when that was why) with the new `not_payable_reason`; the list still leaves cancelled orders out, and paying them is still refused.
+
+### Added (17 Dec)
+- **An order's time to pay** (commerce `pay_by`, e.g. an event's time to book): the API's payment has `pay_by` (UTC) for a countdown; after it, it's *Time ran out*, not to pay, and payment details, *Continue to payment* and paying online are refused with the reason (`Order::notPayableReason()`).
+
+### Fixed (review of #13 and #14, issues #15 and #16)
+- **A withdrawal can't be cancelled while it is being sent.** New step *Sending it now* (status `sending`, "Being sent") that the super-admin sets before transferring by hand; the organisation can cancel only while it is waiting, so it can't take the money back and ask for it again. Then *Sent* or *Refuse* as before. Counted as waiting in *Money*.
+- **One payment the gateway refuses no longer stops `payment:sync-online`**: it is logged and skipped, the others are still checked; three refused in a row (the gateway is down) stops until the next run. Any refused one makes the run fail at the end.
+- **A checkout used again days later is still synced**: using it again marks it, and the sync looks back from its last use (`updated_at`), not when it was made.
+- **Refunds in parts of a payment to give back are added up**, each once (by its refund id), up to what was paid. Was: the largest single refund.
+- **The checkout page says so when the payment will be returned** (the order was already paid or cancelled), instead of "confirming".
+- **A donation alone gets a receipt, not a tax invoice with zero GST**, also when the organisation charges GST.
+- **My payments with `public_pages` off**: its rows, record and summary stay on (its menu item stays); only the pay and donate pages go to the public site.
+- **The donate API refuses to change a donation that can't change any more** (gone on to pay, or not theirs) with the reason, instead of offering a new donation's form.
+
+### Added
+- **Pay online with Razorpay**, next to manual UPI and cash. Off until a super-admin turns it on (**Online payments**, `/payment/online`: on / off, keys, fees), and each organisation ticks *Take payments online* in its payment settings. The operator's own Razorpay account collects for every organisation. A paid order is confirmed at once, nobody checks a screenshot. The payer gets a page of its own (`/payment/checkout/{order}`, a signed link, so the apps and the public site can send people to it). Payments are confirmed by the gateway's signature, by its webhook (`POST /payment/webhooks/razorpay`) and, when neither reached us, by `payment:sync-online` every ten minutes. A refund made in Razorpay's dashboard is taken from the organisation's balance.
+- **Fees**: Razorpay's 2% and the operator's own fee (0% by default), both with GST. They are paid by the organiser (taken from its money, the default) or by the payer (added to what they pay), for the site or per organisation.
+- **Money** (`/payment/money`, organisation admins): what came in online, the fees, what is left, what can be withdrawn now and what is still held, and every entry. The organisation saves where to send it (a bank account or a UPI ID, encrypted) and asks for a **withdrawal**. A super-admin sends it by hand and marks it sent (with the bank reference) or refuses it, under **Withdrawals**; both sides are emailed.
+- **Money is held until the event is over**: money paid online for something another module says is still to happen (the event module: an event not over yet) can't be withdrawn until it is over, then the usual wait. Modules say so through `Contracts\MoneyHold` (`Services\MoneyHolds` asks each one bound); each ledger entry keeps `available_at`. *Money* says what is held, and while paused, from when withdrawals can start again.
+- **Bank details are protected**: when an organisation changes where its money goes (bank account or UPI ID), withdrawals pause for 48 hours (setting `payout_pause_hours` on *Online payments*) and every admin of the organisation is emailed (`payment.payout_changed`), so a stolen login can't send the money elsewhere unnoticed. A withdrawal asked for before the change warns the super-admin that the details changed after it was asked for (it goes to the details it had then). New columns `payment_ledger.available_at`, `payment_payout_accounts.paused_until` (migration `2026_12_11_000002`, adds only). `Services\PayoutAccounts`.
+- **Receipts**: every paid order has one, numbered per organisation and financial year (`RCT-2627-0001`). With a GSTIN and a GST rate in its payment settings, an organisation gives tax invoices (`INV-2627-0001`), with the GST taken as included in its prices; donations have none. On the pay page, in My payments, and as `receipt_url` in the API.
+- **API**: `GET /me/payments/{uid}` also answers `online` (what they pay online, and the fee in it), `receipt_url` and each payment's `kind_label`; `POST /me/payments/{uid}/checkout` gives the page to pay on.
+- New tables `payment_gateway_orders`, `payment_gateway_events`, `payment_ledger`, `payment_withdrawals`, `payment_payout_accounts`, `payment_receipts`; new permission `manage-online-payments`. Run `php artisan migrate` and `php artisan payment:seed`.
+- Merging accounts (foundation `AccountLifecycle`, `Support\AccountData`): payments sent or checked move to the kept account. Deleting one keeps its payments as they are.
+- **Setting `public_pages`** (on by default): off, the pay page (`/pay/{uid}`), Donate (`/donate/{uid}`) and my payments go to the public site (foundation `public_site_url`) at the same path; checking payments and screenshots stay. *Donate* buttons, `pay_url` in the API and the links in emails point to the public site. Needs foundation 2.6.
+- **Donate from the apps** (`/api/payment/v1/me/donate/{organisation uid}`, Bearer token): `GET` the website's donate form (form schema) filled in, `may_give` (a verified email or phone) and its reason; `POST` makes the donation order (`order_uid`, to pay with `/me/payments/{order_uid}`); with `order` it changes a donation not yet gone on to pay (the same order). The website's `/donate/{uid}` and the API share `Support\DonationOrders` (prefill, rules, the order).
+- **My payments API for the apps** (`/api/payment/v1/me/payments`, Bearer token): the person's own orders for any organisation, things to pay first (`status=pending|paid`); one order with its items, the payments sent and how to pay it (UPI link with the exact amount and reference, what the organisation asks for); `POST …/{uid}/start` (Continue to payment) and `POST …/{uid}/proof` (the transaction ID, optionally a screenshot). Same rules as the website's My payments and pay page. The module now declares its API in `composer.json` (`extra.platform.api`). See `docs/developer/payments.md`.
+
 ### Changed
+- **Payment and payment method uids are UUIDv7.** New rows get a UUIDv7 (`Uid::make()`, needs foundation with `Support\Uid`). The migration `2026_12_09_000002_…_uids_to_uuid7` converts the rows there are: each old ULID becomes its UUIDv7 by a fixed rule (the same 128 bits with the version and variant set, so the time order is kept) and is kept in a new `legacy_uid` column; `uid` becomes 36 characters wide. Nothing is deleted and it can run again. Old links and API calls with ULIDs keep working: the routes take both (`Uid::PATTERN`) and foundation's `ConvertLegacyUids` sends a page to its new address (301) or converts the call in place. Screenshots keep their folders.
 - **Donate prefills the mobile only when it is the person's own**: verified (they signed in with it by code) or saved by them in Settings (foundation `PersonPhone`); a number an admin typed is left for them to type. The country code and number are read right however the number was stored (`+919800000001` was put whole in *Mobile*). Needs foundation 2.5.
 
 ## [1.5.2] – 2026-12-02

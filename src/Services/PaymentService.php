@@ -2,7 +2,6 @@
 
 namespace Iquesters\Payment\Services;
 
-use Iquesters\Payment\Support\PaymentNotifications;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Iquesters\Commerce\Models\Order;
@@ -10,6 +9,7 @@ use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
+use Iquesters\Payment\Support\PaymentNotifications;
 
 /**
  * Payments of commerce orders: the buyer sends proof (UTR and screenshot) →
@@ -29,7 +29,7 @@ class PaymentService
     public function submitProof(Order $order, ?int $userId, string $utr, ?UploadedFile $proof, ?string $paidOn = null): Payment
     {
         if (! $order->isPayable()) {
-            throw new \DomainException($order->isPaid() ? 'This order is already paid.' : 'This order is '.strtolower($order->statusLabel()).'.');
+            throw new \DomainException($order->notPayableReason());
         }
         $utr = self::normaliseUtr($utr);
         $this->assertUtrFree($order->organisation_id, $utr);
