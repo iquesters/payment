@@ -12,6 +12,9 @@ use Iquesters\Payment\Gateway\GatewayException;
 use Iquesters\Payment\Gateway\OnlineGateway;
 use Iquesters\Payment\Models\GatewayOrder;
 use Iquesters\Payment\Services\OnlinePayments;
+use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\Support\Deploying;
+use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Support\CheckoutLinks;
 
 /**
@@ -28,6 +31,14 @@ class CheckoutController extends Controller
 
     public function show(Request $request, string $uid): View
     {
+        // The database is changing for a new version: nothing is read from it, they wait in line.
+        if (Deploying::on()) {
+            return view('payment::checkout.wait', [
+                'return' => CheckoutLinks::safeReturn($request->query('return')),
+                'link' => $request->getRequestUri(),
+                'message' => (string) rescue(fn () => ConfProvider::from(Module::PAYMENT)->payment_wait_message, 'We are updating Payments for a moment.', false),
+            ]);
+        }
         $order = Order::query()->with(['organisation', 'lines'])->where('uid', $uid)->firstOrFail();
         $page = [
             'order' => $order,
@@ -55,6 +66,7 @@ class CheckoutController extends Controller
     /** The payment window's answer ({uid} = our gateway order). Trusted only through the gateway's signature. */
     public function confirm(Request $request, string $uid): JsonResponse
     {
+        abort_if(Deploying::on(), 503); // The page asks again in a moment.
         $gatewayOrder = GatewayOrder::query()->where('uid', $uid)->firstOrFail();
         $data = $request->validate([
             'payment_id' => ['required', 'string', 'max:64'],
@@ -72,7 +84,14 @@ class CheckoutController extends Controller
     /** Whether it is paid yet (the page asks while a payment is being confirmed). */
     public function status(string $uid): JsonResponse
     {
+        abort_if(Deploying::on(), 503);
         return $this->answer(GatewayOrder::query()->where('uid', $uid)->firstOrFail());
+    }
+
+    /** May those waiting in line go on? */
+    public function ready(): JsonResponse
+    {
+        return response()->json(['ready' => ! Deploying::on()]);
     }
 
     private function answer(GatewayOrder $gatewayOrder): JsonResponse

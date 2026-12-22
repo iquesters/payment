@@ -24,9 +24,12 @@ class PaymentMethod extends Model
 
     protected $table = 'payment_methods';
 
-    protected $fillable = ['uid', 'organisation_id', 'kind', 'label', 'settings', 'is_active', 'sort', 'created_by', 'updated_by'];
+    /** Its settings, each a column (UPI: upi_id, payee_name, instructions, utr_field, proof_field; online: fee_bearer). */
+    public const SETTINGS = ['upi_id', 'payee_name', 'instructions', 'utr_field', 'proof_field', 'fee_bearer'];
 
-    protected $casts = ['settings' => 'array', 'is_active' => 'boolean'];
+    protected $fillable = ['uid', 'organisation_id', 'kind', 'label', ...self::SETTINGS, 'is_active', 'sort', 'created_by', 'updated_by'];
+
+    protected $casts = ['is_active' => 'boolean'];
 
     protected static function booted(): void
     {
@@ -40,7 +43,7 @@ class PaymentMethod extends Model
 
     public function setting(string $key, mixed $default = null): mixed
     {
-        return ((array) $this->settings)[$key] ?? $default;
+        return in_array($key, self::SETTINGS, true) ? ($this->getAttribute($key) ?? $default) : $default;
     }
 
     /** "UPI", "Cash", "Online". */

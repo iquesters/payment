@@ -127,39 +127,32 @@
                     back.hidden = false;
                     back.textContent = 'Go back';
                 }
-                // Taken but not confirmed yet: ask for a minute, then leave it to the gateway's message.
-                async function wait(left) {
-                    say('Confirming your payment…');
-                    button.hidden = true;
-                    for (let i = left; i > 0; i--) {
-                        await new Promise(function (r) { setTimeout(r, 3000); });
-                        try {
-                            const answer = await (await fetch(page.status, { headers: { Accept: 'application/json' } })).json();
-                            if (answer.status === 'paid') { return done(); }
-                            if (answer.status === 'refund_due') { return toGiveBack(); }
-                        } catch (e) { /* asked again in a moment */ }
-                    }
-                    say('We received your payment and are confirming it. We will email you; there is no need to pay again.');
-                    back.textContent = 'Go back';
-                }
+                // Paid at the gateway: tell our server, and again until it answers (it may be starting
+                // a new version). After a minute the person may go; the gateway tells us too.
                 async function confirmed(answer) {
-                    button.disabled = true;
+                    button.hidden = true;
                     say('Confirming your payment…');
-                    try {
-                        const response = await fetch(page.confirm, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': page.token },
-                            body: JSON.stringify({ payment_id: answer.razorpay_payment_id, signature: answer.razorpay_signature }),
-                        });
-                        const result = await response.json();
-                        if (response.status === 422) { return again(result.message || 'The payment could not be confirmed.'); }
-                        if (result.status === 'refund_due') { return toGiveBack(); }
-                        return result.status === 'paid' ? done() : wait(20);
-                    } catch (e) {
-                        return wait(20);
+                    const body = JSON.stringify({ payment_id: answer.razorpay_payment_id, signature: answer.razorpay_signature });
+                    for (let tries = 1; tries <= 45; tries++) {
+                        try {
+                            const response = await fetch(page.confirm, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': page.token },
+                                body: body,
+                            });
+                            const result = await response.json();
+                            if (response.status === 422) { button.hidden = false; return again(result.message || 'The payment could not be confirmed.'); }
+                            if (result.status === 'paid') { return done(); }
+                            if (result.status === 'refund_due') { return toGiveBack(); }
+                        } catch (e) { /* asked again in a moment */ }
+                        if (tries === 20) {
+                            say('We received your payment and are confirming it. We will email you; there is no need to pay again.');
+                            back.textContent = 'Go back';
+                        }
+                        await new Promise(function (r) { setTimeout(r, tries < 20 ? 3000 : 10000); });
                     }
                 }
-                function open() {
+                async function open() {
                     if (typeof Razorpay === 'undefined') {
                         return again('The payment page could not load. Check your connection and try again.');
                     }

@@ -94,7 +94,7 @@ class ReceiptTest extends TestCase
 
         $receipt = Receipt::query()->sole();
         $this->assertSame('INV-'.Receipts::financialYear(now()).'-0001', $receipt->number);
-        $this->assertEquals(['rate' => 18, 'taxable' => 1000, 'cgst' => 90, 'sgst' => 90], $receipt->data['tax']);
+        $this->assertEquals(['rate' => 18, 'taxable' => 1000, 'cgst' => 90, 'sgst' => 90], $receipt->toData()['tax']);
         $this->actingAs($buyer)->get('/payment/receipts/'.$order->uid)->assertOk()
             ->assertSee('Tax invoice')->assertSee('Alpha Club Trust')->assertSee('19ABCDE1234F1Z5')->assertSee('998596')->assertSee('CGST 9%')->assertSee('₹1,680.00');
 
@@ -115,7 +115,7 @@ class ReceiptTest extends TestCase
 
         $receipt = Receipt::query()->sole();
         $this->assertSame('RCT-'.Receipts::financialYear(now()).'-0001', $receipt->number);
-        $this->assertNull($receipt->data['tax']);
+        $this->assertNull($receipt->toData()['tax']);
         $this->actingAs($buyer)->get('/payment/receipts/'.$order->uid)->assertOk()->assertDontSee('Tax invoice')->assertSee('Receipt');
     }
 

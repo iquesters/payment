@@ -25,6 +25,8 @@ Route::post('payment/webhooks/razorpay', [GatewayWebhookController::class, 'razo
 Route::middleware('web')->withoutMiddleware(EnsureHostAccess::class)->prefix('payment')->name('payment.')->group(function () use ($ulid) {
     Route::get('checkout/{uid}', [CheckoutController::class, 'show'])->where('uid', $ulid)->middleware(['signed:relative', 'throttle:60,1'])->name('checkout');
     Route::post('checkout/{uid}/confirm', [CheckoutController::class, 'confirm'])->where('uid', $ulid)->middleware('throttle:30,1')->name('checkout.confirm');
+    // Asked every few seconds by everyone in line, often from one shared address: only reads a file.
+    Route::get('checkout-ready', [CheckoutController::class, 'ready'])->name('checkout.ready');
     Route::get('checkout/{uid}/status', [CheckoutController::class, 'status'])->where('uid', $ulid)->middleware('throttle:120,1')->name('checkout.status');
     Route::get('receipts/{uid}', [ReceiptController::class, 'show'])->where('uid', $ulid)->name('receipt');
 });

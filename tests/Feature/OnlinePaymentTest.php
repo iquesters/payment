@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Http;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Foundation\Reporting\ReportScope;
+use Iquesters\Foundation\Support\Deploying;
 use Iquesters\Payment\Gateway\GatewayException;
 use Iquesters\Payment\Models\GatewayMessage;
 use Iquesters\Payment\Models\GatewayOrder;
@@ -496,7 +497,7 @@ class OnlinePaymentTest extends TestCase
         $this->razorpayOn();
         $club = $this->makeOrganisation();
         $this->takesOnline($club);
-        PaymentMethod::create(['organisation_id' => $club->id, 'kind' => PaymentMethod::KIND_UPI, 'label' => 'UPI', 'is_active' => true, 'settings' => ['upi_id' => 'ttv.alumni@okaxis']]);
+        PaymentMethod::create(['organisation_id' => $club->id, 'kind' => PaymentMethod::KIND_UPI, 'label' => 'UPI', 'is_active' => true, 'upi_id' => 'ttv.alumni@okaxis']);
         $buyer = $this->makeUser();
         $order = $this->makeOrder($club, $buyer);
         app(OrderService::class)->startPayment($order, $buyer->id);
@@ -518,5 +519,71 @@ class OnlinePaymentTest extends TestCase
         $this->webhook('payment.captured', ['payment' => $this->payAtRazorpay($row)])->assertOk();
         $this->assertSame([Payment::STATUS_REJECTED, 'Paid online'], [$proof->fresh()->status, $proof->fresh()->reason]);
         $this->assertTrue($order->fresh()->isPaid());
+    }
+
+    public function test_payers_wait_in_line_only_while_the_database_changes(): void
+    {
+        $this->freezeSecond();
+        $this->razorpayOn();
+        $club = $this->makeOrganisation();
+        $this->takesOnline($club);
+        $paying = $this->makeOrder($club, $this->makeUser(), 600);
+        $new = $this->makeOrder($club, $this->makeUser(), 600);
+        $new->forceFill(['reference' => 'TTV-MEET-0002', 'pay_by' => now()->addMinutes(10)])->save();
+        $this->get(CheckoutLinks::for($paying))->assertOk()->assertSee('checkout.razorpay.com');
+        $row = GatewayOrder::query()->sole();
+        $payment = $this->payAtRazorpay($row);
+        $answer = ['payment_id' => $payment['id'], 'signature' => $this->windowSignature($row, $payment['id'])];
+
+        try {
+            Deploying::pause();
+            $this->artisan('down')->assertSuccessful();
+            $this->get('/login')->assertStatus(503);
+
+            // Someone new: in line, although the site is closed; nothing started at Razorpay.
+            $this->get(CheckoutLinks::for($new))->assertOk()->assertSee('next in line')->assertSee('updating Payments')->assertDontSee('checkout.razorpay.com');
+            $this->getJson('/payment/checkout-ready')->assertExactJson(['ready' => false]);
+            $this->assertSame(1, GatewayOrder::query()->count());
+
+            // Paid at Razorpay just now: not taken in yet, the page asks again; so does Razorpay itself.
+            $this->postJson('/payment/checkout/'.$row->uid.'/confirm', $answer)->assertStatus(503);
+            $this->webhook('payment.captured', ['payment' => $payment])->assertStatus(503);
+            $this->assertFalse($paying->fresh()->isPaid());
+
+            // The time to pay stands still, and goes on afterwards.
+            $this->travel(15)->minutes();
+            $this->assertTrue($new->fresh()->isPayable());
+            $this->artisan('up')->assertSuccessful();
+            Deploying::resume();
+        } finally {
+            @unlink(storage_path('app/deploying'));
+            $this->artisan('up');
+        }
+
+        $this->assertSame(10, (int) round(now()->diffInMinutes($new->fresh()->pay_by)));
+        $this->getJson('/payment/checkout-ready')->assertExactJson(['ready' => true]);
+        $this->get(CheckoutLinks::for($new))->assertOk()->assertSee('checkout.razorpay.com');
+        $this->postJson('/payment/checkout/'.$row->uid.'/confirm', $answer)->assertOk()->assertJson(['status' => 'paid']);
+        $this->assertTrue($paying->fresh()->isPaid());
+    }
+
+    public function test_a_payment_whose_answer_was_lost_in_a_deploy_is_confirmed_right_after_it_once(): void
+    {
+        $this->razorpayOn();
+        $club = $this->makeOrganisation();
+        $this->takesOnline($club);
+        $order = $this->makeOrder($club, $this->makeUser(), 600);
+        $this->get(CheckoutLinks::for($order))->assertOk();
+        $row = GatewayOrder::query()->sole();
+        $payment = $this->payAtRazorpay($row);
+
+        $this->artisan('payment:sync-online')->assertSuccessful(); // the usual check leaves the last minutes alone
+        $this->assertFalse($order->fresh()->isPaid());
+        $this->artisan('payment:sync-online', ['--now' => true])->assertSuccessful();
+        $this->assertTrue($order->fresh()->isPaid());
+
+        // The page's answer comes after all: nothing is paid twice.
+        $this->postJson('/payment/checkout/'.$row->uid.'/confirm', ['payment_id' => $payment['id'], 'signature' => $this->windowSignature($row, $payment['id'])])->assertOk()->assertJson(['status' => 'paid']);
+        $this->assertSame(1, Payment::query()->where('order_id', $order->id)->count());
     }
 }

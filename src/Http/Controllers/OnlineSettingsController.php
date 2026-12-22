@@ -2,6 +2,7 @@
 
 namespace Iquesters\Payment\Http\Controllers;
 
+use Iquesters\Foundation\Activity\ActivityLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -75,7 +76,17 @@ class OnlineSettingsController extends Controller
         if ($data['razorpay_enabled'] && ($missing = $this->missing($conf, $data))) {
             return response()->json(['success' => false, 'message' => 'Razorpay needs its keys before it can be turned on.', 'errors' => $missing], 422);
         }
+        // Keys only by their name.
+        $secret = array_flip([...self::SECRETS, 'razorpay_key_id']);
+        $changed = array_filter($data, fn ($value, $key) => (string) $value !== (string) ($conf->{$key} ?? ''), ARRAY_FILTER_USE_BOTH);
+        $details = array_filter(['also_changed' => array_keys(array_intersect_key($changed, $secret))]);
+        foreach (array_diff_key($changed, $secret) as $key => $value) {
+            $details += ["old.{$key}" => $conf->{$key} ?? null, "new.{$key}" => $value];
+        }
         $conf->update($data, (int) $request->user()->id);
+        if ($changed) {
+            ActivityLog::record('payment.online_settings_changed', ['module_settings', 'payment'], $details);
+        }
         static::logInfo('Online payment settings saved', ['razorpay' => $data['razorpay_enabled'] ? 'on' : 'off', 'by' => (int) $request->user()->id]);
 
         return response()->json(['success' => true, 'message' => $data['razorpay_enabled'] ? 'Saved: Razorpay is on.' : 'Saved: Razorpay is off.']);

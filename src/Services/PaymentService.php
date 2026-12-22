@@ -2,6 +2,7 @@
 
 namespace Iquesters\Payment\Services;
 
+use Iquesters\Payment\Support\PaymentActivity;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Iquesters\Commerce\Models\Order;
@@ -64,6 +65,7 @@ class PaymentService
             return $payment;
         });
         static::logInfo('Payment proof sent', ['order' => $order->reference, 'payment' => $payment->uid]);
+        PaymentActivity::payment('payment_sent', $payment, $userId);
         PaymentNotifications::send('payment.under_review', $payment);
 
         return $payment->fresh();
@@ -80,6 +82,7 @@ class PaymentService
             $this->orders->markPaid($payment->order, 'Payment verified'.($payment->utr ? " (UTR {$payment->utr})" : ''), $adminId);
         });
         static::logInfo('Payment verified', ['payment' => $payment->uid, 'by' => $adminId]);
+        PaymentActivity::payment('payment_verified', $payment, $adminId);
         PaymentNotifications::send('payment.verified', $payment);
 
         return $payment->fresh();
@@ -96,6 +99,7 @@ class PaymentService
             $this->orders->reject($payment->order, $reason, $adminId);
         });
         static::logInfo('Payment rejected', ['payment' => $payment->uid, 'by' => $adminId]);
+        PaymentActivity::payment('payment_rejected', $payment, $adminId);
         PaymentNotifications::send('payment.rejected', $payment->fresh());
 
         return $payment->fresh();
@@ -137,6 +141,7 @@ class PaymentService
             return $payment;
         });
         static::logInfo('Payment recorded by an admin', ['order' => $order->reference, 'kind' => $kind, 'by' => $adminId]);
+        PaymentActivity::payment('payment_recorded', $payment, $adminId);
         PaymentNotifications::send('payment.verified', $payment);
 
         return $payment;

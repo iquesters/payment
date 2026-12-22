@@ -2,6 +2,7 @@
 
 namespace Iquesters\Payment\Http\Controllers;
 
+use Iquesters\Payment\Support\PaymentActivity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -105,12 +106,13 @@ class PaymentSettingsController extends Controller
         }
 
         $userId = (int) $request->user()->id;
+        $before = PaymentActivity::settings($organisation);
         DB::transaction(function () use ($organisation, $data, $userId, $online) {
             // Never set up and not asked for now: nothing to keep.
             if ($online || PaymentMethod::query()->where('organisation_id', $organisation->id)->where('kind', PaymentMethod::KIND_RAZORPAY)->exists()) {
                 PaymentMethod::query()->updateOrCreate(
                     ['organisation_id' => $organisation->id, 'kind' => PaymentMethod::KIND_RAZORPAY],
-                    ['label' => 'Online', 'is_active' => $online, 'updated_by' => $userId, 'settings' => ['fee_bearer' => (string) ($data['fee_bearer'] ?? '')]]
+                    ['label' => 'Online', 'is_active' => $online, 'updated_by' => $userId, 'fee_bearer' => ($data['fee_bearer'] ?? '') !== '' ? (string) $data['fee_bearer'] : null]
                 );
             }
             foreach (self::RECEIPT_FIELDS as $field) {
@@ -121,14 +123,14 @@ class PaymentSettingsController extends Controller
             }
             PaymentMethod::query()->updateOrCreate(
                 ['organisation_id' => $organisation->id, 'kind' => PaymentMethod::KIND_UPI],
-                ['label' => 'UPI', 'is_active' => (bool) ($data['upi_enabled'] ?? false), 'updated_by' => $userId, 'settings' => [
-                    'upi_id' => trim((string) ($data['upi_id'] ?? '')),
-                    'payee_name' => trim((string) ($data['payee_name'] ?? '')),
-                    'instructions' => trim((string) ($data['instructions'] ?? '')),
+                ['label' => 'UPI', 'is_active' => (bool) ($data['upi_enabled'] ?? false), 'updated_by' => $userId,
+                    'upi_id' => trim((string) ($data['upi_id'] ?? '')) ?: null,
+                    'payee_name' => trim((string) ($data['payee_name'] ?? '')) ?: null,
+                    'instructions' => trim((string) ($data['instructions'] ?? '')) ?: null,
                     // What payers send (not sent: as before, else the module settings).
                     'utr_field' => $data['utr_field'] ?? ProofFields::for((int) $organisation->id)['utr'],
                     'proof_field' => $data['proof_field'] ?? ProofFields::for((int) $organisation->id)['proof'],
-                ]]
+                ]
             );
             PaymentMethod::query()->updateOrCreate(
                 ['organisation_id' => $organisation->id, 'kind' => PaymentMethod::KIND_CASH],
@@ -140,6 +142,7 @@ class PaymentSettingsController extends Controller
         // The pay page's details form follows the choices.
         PaymentForms::syncProof($organisation);
         static::logInfo('Payment settings saved', ['organisation' => $organisation->uid, 'online' => $online, 'by' => $userId]);
+        PaymentActivity::settingsChanged($organisation, $before, $userId);
 
         return response()->json(['success' => true, 'message' => 'Payment settings saved.']);
     }

@@ -2,25 +2,34 @@
 
 namespace Iquesters\Payment\Support;
 
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Iquesters\Foundation\Support\AccountLifecycle;
+use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Payment\Models\GatewayOrder;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\Withdrawal;
 
 /**
- * This module's part when someone merges two accounts (foundation AccountLifecycle, run by
- * user-management): payments they sent or checked (and withdrawals) move to the kept account.
- * Deleting an account keeps payments as they are (the organisations' money records; the
- * person shows as "Deleted user"); one being checked holds the deletion up through its
- * order (commerce).
+ * This module's part when someone deletes their account or merges two (foundation
+ * AccountLifecycle, run by user-management):
+ *   - eraser: once the wait is over (user-management's account_deletion_days), the
+ *     screenshots of their payments are removed: they often show a name and a UPI ID. The
+ *     payments stay (the organisations' money records: amount, date, UTR, status; the
+ *     person shows as "Deleted user"). One being checked holds the deletion up through its
+ *     order (commerce).
+ *   - mover:  payments they sent or checked (and withdrawals) move to the kept account.
  */
 final class AccountData
 {
+    use Loggable;
+
     public static function register(): void
     {
         if (! class_exists(AccountLifecycle::class)) {
             return;
         }
+        AccountLifecycle::eraser('payment', fn (int $userId) => self::erase($userId));
         AccountLifecycle::mover('payment', function (int $from, int $to) {
             Payment::query()->where('submitted_by', $from)->update(['submitted_by' => $to]);
             Payment::query()->where('verified_by', $from)->update(['verified_by' => $to]);
@@ -31,5 +40,38 @@ final class AccountData
 
             return [];
         });
+    }
+
+    /** The screenshots they sent, or that were sent for their orders. */
+    public static function erase(int $userId): void
+    {
+        $payments = Payment::query()->whereNotNull('proof_path')
+            ->where(fn ($q) => $q->where('submitted_by', $userId)
+                ->orWhereHas('order', fn ($order) => $order->where('user_id', $userId)));
+        $files = (clone $payments)->pluck('proof_path', 'id')->all();
+        if ($files === []) {
+            return;
+        }
+        Payment::query()->whereIn('id', array_keys($files))
+            ->update(['proof_path' => null, 'proof_name' => null, 'proof_mime' => null, 'proof_size' => null]);
+        // The files only once the whole erase is saved: undone, the rows would point to nothing.
+        DB::afterCommit(fn () => self::removeProofFiles($files));
+    }
+
+    /** @param  array<int, string>  $files  payment id => path; one that stays is logged, to remove by hand */
+    private static function removeProofFiles(array $files): void
+    {
+        $disk = Storage::disk(Payment::PROOF_DISK);
+        foreach ($files as $paymentId => $path) {
+            try {
+                $disk->delete($path);
+                $left = $disk->exists($path);
+            } catch (\Throwable) {
+                $left = true;
+            }
+            if ($left) {
+                static::logWarning('A deleted account\'s payment screenshot was not removed: remove it by hand', ['payment' => $paymentId, 'path' => $path]);
+            }
+        }
     }
 }

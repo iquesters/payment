@@ -9,6 +9,8 @@ use Iquesters\Commerce\Models\Product;
 use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Commerce\Support\OrderException;
 use Iquesters\Foundation\Rules\MobileNumber;
+use Iquesters\Foundation\Support\MasterList;
+use Iquesters\Foundation\Support\PersonGender;
 use Iquesters\Foundation\Support\Phone;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Organisation\Models\Organisation;
@@ -31,7 +33,7 @@ class DonationOrders
         // The order's mobile when changing it; else theirs only when verified or saved by them in Settings.
         [$code, $number] = $order?->buyer_phone
             ? Phone::split($order->buyer_phone)
-            : (\Iquesters\Foundation\Support\PersonPhone::real($user) ?? ['+91', '']);
+            : (\Iquesters\Foundation\Support\PersonPhone::real($user) ?? [Phone::defaultCode(), '']);
         $preset = $order ? Donations::key((float) $order->total) : $preset;
         $suggested = in_array($preset, Donations::choices($product), true);
 
@@ -43,10 +45,12 @@ class DonationOrders
             'phone' => $number,
             'donation_choice' => $suggested ? $preset : ($order && Donations::choices($product) ? 'other' : null),
             'amount' => $order && ! $suggested ? (float) $order->total : null,
-            'gender' => isset($meta['gender']) ? (array_search($meta['gender'], Donations::GENDERS, true) ?: null) : null,
+            'gender' => Donations::genderKey($meta['gender'] ?? null),
             'address' => $meta['address'] ?? null,
             'order' => $order?->uid,
-        ], fn ($v) => $v !== null);
+        ], fn ($v) => $v !== null)
+            // A new donation: the gender they saved in their profile, or the box to save it.
+            + ($order ? [] : PersonGender::values($user, array_keys(Donations::genders())));
     }
 
     public static function rules(Product $product): array
@@ -63,7 +67,8 @@ class DonationOrders
             'name' => ['required', 'string', 'max:255'],
             'phone_code' => ['nullable', Rule::in(Phone::codes())],
             'phone' => ['required', 'string', 'max:25', new MobileNumber('phone_code')],
-            'gender' => ['nullable', Rule::in(array_keys(Donations::GENDERS))],
+            'gender' => ['nullable', Rule::in(array_keys(Donations::genders()))],
+            PersonGender::SAVE => ['nullable', 'boolean'],
             'address' => ['nullable', 'string', 'max:500'],
         ];
     }
@@ -103,7 +108,7 @@ class DonationOrders
     public function place(Organisation $organisation, Product $product, Authenticatable $user, array $data, ?Order $changing = null): array
     {
         $amount = Donations::amount($product, $data);
-        $phone = Phone::format($data['phone_code'] ?? '+91', $data['phone']) ?? trim(($data['phone_code'] ?? '+91').' '.$data['phone']);
+        $phone = Phone::format($data['phone_code'] ?? Phone::defaultCode(), $data['phone']) ?? trim(($data['phone_code'] ?? Phone::defaultCode()).' '.$data['phone']);
         $item = [
             'product' => (int) $product->id,
             'amount' => $amount,
@@ -112,7 +117,7 @@ class DonationOrders
                 'user_id' => (int) $user->getAuthIdentifier(),
                 'email' => $user->email,
                 'phone' => $phone,
-                'gender' => isset($data['gender']) ? Donations::GENDERS[$data['gender']] : null,
+                'gender' => isset($data['gender']) ? MasterList::label(PersonGender::LIST, $data['gender']) : null,
                 'address' => isset($data['address']) ? trim($data['address']) : null,
             ], fn ($v) => $v !== null && $v !== ''),
         ];
@@ -138,6 +143,7 @@ class DonationOrders
             'notes' => 'Donation to '.$organisation->name,
             'by' => (int) $user->getAuthIdentifier(),
         ]);
+        PersonGender::saveFrom($user, $data);
         // The amount and the pay link by email (like a registration's "please pay").
         PaymentNotifications::donationMade($order);
         static::logInfo('Donation order made', ['organisation' => $organisation->uid, 'order' => $order->uid, 'amount' => $amount]);

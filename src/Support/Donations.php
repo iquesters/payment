@@ -5,6 +5,8 @@ namespace Iquesters\Payment\Support;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Schema;
 use Iquesters\Commerce\Models\Product;
+use Iquesters\Foundation\Support\MasterList;
+use Iquesters\Foundation\Support\PersonGender;
 use Iquesters\Organisation\Models\Organisation;
 
 /**
@@ -18,7 +20,25 @@ class Donations
     /** Orders made here: their source and ref_type. */
     public const SOURCE = 'donation';
 
+    /** @deprecated Genders are master data now: genders() (foundation's list "gender"). */
     public const GENDERS = ['male' => 'Male', 'female' => 'Female', 'other' => 'Other', 'not_said' => 'Prefer not to say'];
+
+    /** The genders offered now, in the admin's order (master data, foundation MasterList). @return array<string, string> */
+    public static function genders(): array
+    {
+        return MasterList::choices(PersonGender::LIST);
+    }
+
+    /** The key of a gender kept in words on an order (also words since renamed: the first ones). */
+    public static function genderKey(?string $words): ?string
+    {
+        if ($words === null || $words === '') {
+            return null;
+        }
+        $key = array_search($words, self::genders(), true);
+
+        return $key !== false ? (string) $key : ((string) array_search($words, PersonGender::OPTIONS, true) ?: null);
+    }
 
     /** The word for giving (setting donation_label: "Donate", "Contribute"…): the button, the page title, "{word} to {organisation}". */
     public static function label(): string

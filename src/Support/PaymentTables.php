@@ -2,6 +2,7 @@
 
 namespace Iquesters\Payment\Support;
 
+use Iquesters\Foundation\Support\Author;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Iquesters\Foundation\Support\Uid;
@@ -49,6 +50,7 @@ class PaymentTables
         $values = ['schema' => json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'updated_at' => now()];
         if (! $row) {
             DB::table('table_schemas')->insert($values + [
+                ...Author::system(),
                 'uid' => Uid::make(),
                 'slug' => self::LEDGER,
                 'name' => 'Money',
