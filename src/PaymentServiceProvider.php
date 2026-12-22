@@ -2,11 +2,10 @@
 
 namespace Iquesters\Payment;
 
-use Iquesters\Foundation\Support\Deploying;
 use Iquesters\Payment\Support\PaymentActivity;
-use Iquesters\Payment\Support\PaymentWindow;
 use Iquesters\Foundation\Activity\ActivityLog;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance;
 use Illuminate\Support\Facades\Event;
 use Iquesters\Commerce\Events\OrderPaid;
 use Iquesters\Foundation\Reporting\DashboardNumbers;
@@ -67,8 +66,8 @@ class PaymentServiceProvider extends BaseServiceProvider
         // Every paid order gets its receipt number at once, so the numbers follow the payments.
         Event::listen(OrderPaid::class, MakeReceipt::class);
 
-        // A new version goes live only when nobody has the payment window open.
-        Deploying::finishFirst('payment', 'people paying online', fn () => PaymentWindow::count());
+        // While the site is closed for a database change, payers see that they are in line, and go on by themselves.
+        PreventRequestsDuringMaintenance::except(['payment/checkout/*', 'payment/checkout-ready']);
 
         // A payment we weren't told about is asked for.
         $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command('payment:sync-online')->everyTenMinutes()->withoutOverlapping());

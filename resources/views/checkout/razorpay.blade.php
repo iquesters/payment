@@ -1,7 +1,7 @@
 {{--
     Paying an order online with Razorpay (a page of its own: people come from the pay page,
     the public site or an app, often without being signed in here).
-    $order, $gatewayOrder (null: can't be paid), $problem, $return, $test, $account, $amount (paise), $seconds (the window closes itself).
+    $order, $gatewayOrder (null: can't be paid), $problem, $return, $test, $account, $amount (paise).
 --}}
 @php
     $money = fn ($v) => \Iquesters\Payment\Support\Money::format($v, $order->currency);
@@ -70,7 +70,6 @@
             $pageData = [
                 'confirm' => route('payment.checkout.confirm', $gatewayOrder->uid, false),
                 'status' => route('payment.checkout.status', $gatewayOrder->uid, false),
-                'window' => route('payment.checkout.window', $gatewayOrder->uid, false),
                 'return' => $return,
                 'token' => csrf_token(),
             ];
@@ -79,7 +78,6 @@
                 'order_id' => $gatewayOrder->gateway_order_id,
                 'amount' => $amount,
                 'currency' => $gatewayOrder->currency,
-                'timeout' => $seconds,
                 'name' => $organisation,
                 'description' => mb_substr((string) ($order->notes ?: $order->reference), 0, 200),
                 'prefill' => array_filter([
@@ -98,30 +96,6 @@
                 const message = document.getElementById('message');
                 const back = document.getElementById('back');
                 const label = button.textContent;
-
-                // Whether the payment window is open: a new version of the site waits until nobody is paying.
-                let paying = true;
-                function closed() {
-                    if (! paying) { return; }
-                    paying = false;
-                    const data = new FormData();
-                    data.append('_token', page.token);
-                    navigator.sendBeacon(page.window, data);
-                }
-                async function reopened() {
-                    if (paying) { return true; }
-                    try {
-                        const response = await fetch(page.window, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': page.token },
-                            body: JSON.stringify({ open: '1' }),
-                        });
-                        if ((await response.json()).ready === false) { window.location.reload(); return false; }
-                    } catch (e) { /* only counted: never in the way of paying */ }
-                    paying = true;
-                    return true;
-                }
-                window.addEventListener('pagehide', closed);
 
                 function say(text, kind) {
                     message.textContent = text;
@@ -153,36 +127,29 @@
                     back.hidden = false;
                     back.textContent = 'Go back';
                 }
-                // Taken but not confirmed yet: ask for a minute, then leave it to the gateway's message.
-                async function wait(left) {
-                    say('Confirming your payment…');
-                    button.hidden = true;
-                    for (let i = left; i > 0; i--) {
-                        await new Promise(function (r) { setTimeout(r, 3000); });
-                        try {
-                            const answer = await (await fetch(page.status, { headers: { Accept: 'application/json' } })).json();
-                            if (answer.status === 'paid') { return done(); }
-                            if (answer.status === 'refund_due') { return toGiveBack(); }
-                        } catch (e) { /* asked again in a moment */ }
-                    }
-                    say('We received your payment and are confirming it. We will email you; there is no need to pay again.');
-                    back.textContent = 'Go back';
-                }
+                // Paid at the gateway: tell our server, and again until it answers (it may be starting
+                // a new version). After a minute the person may go; the gateway tells us too.
                 async function confirmed(answer) {
-                    button.disabled = true;
+                    button.hidden = true;
                     say('Confirming your payment…');
-                    try {
-                        const response = await fetch(page.confirm, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': page.token },
-                            body: JSON.stringify({ payment_id: answer.razorpay_payment_id, signature: answer.razorpay_signature }),
-                        });
-                        const result = await response.json();
-                        if (response.status === 422) { return again(result.message || 'The payment could not be confirmed.'); }
-                        if (result.status === 'refund_due') { return toGiveBack(); }
-                        return result.status === 'paid' ? done() : wait(20);
-                    } catch (e) {
-                        return wait(20);
+                    const body = JSON.stringify({ payment_id: answer.razorpay_payment_id, signature: answer.razorpay_signature });
+                    for (let tries = 1; tries <= 45; tries++) {
+                        try {
+                            const response = await fetch(page.confirm, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': page.token },
+                                body: body,
+                            });
+                            const result = await response.json();
+                            if (response.status === 422) { button.hidden = false; return again(result.message || 'The payment could not be confirmed.'); }
+                            if (result.status === 'paid') { return done(); }
+                            if (result.status === 'refund_due') { return toGiveBack(); }
+                        } catch (e) { /* asked again in a moment */ }
+                        if (tries === 20) {
+                            say('We received your payment and are confirming it. We will email you; there is no need to pay again.');
+                            back.textContent = 'Go back';
+                        }
+                        await new Promise(function (r) { setTimeout(r, tries < 20 ? 3000 : 10000); });
                     }
                 }
                 async function open() {
@@ -192,10 +159,9 @@
                     say('');
                     button.disabled = true;
                     button.textContent = 'Opening…';
-                    if (! await reopened()) { return; }
                     const checkout = new Razorpay(Object.assign({}, options, {
                         handler: confirmed,
-                        modal: { ondismiss: function () { closed(); again('Not paid yet.'); } },
+                        modal: { ondismiss: function () { again('Not paid yet.'); } },
                     }));
                     checkout.on('payment.failed', function (response) {
                         say((response.error && response.error.description) || 'That payment did not go through. You can try again.', 'bad');

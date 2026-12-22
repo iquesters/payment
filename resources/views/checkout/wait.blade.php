@@ -1,4 +1,4 @@
-{{-- In line to pay: a new version of the site is going live (Support\PaymentWindow). It goes on by itself. $order, $return, $link (this page again, fresh), $message --}}
+{{-- In line to pay: the database is changing for a new version (foundation Deploying). It goes on by itself. $return, $link (this page again), $message --}}
 <!DOCTYPE html>
 <html lang="en">
 <head>

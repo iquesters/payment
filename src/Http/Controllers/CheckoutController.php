@@ -16,7 +16,6 @@ use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Foundation\Support\Deploying;
 use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Support\CheckoutLinks;
-use Iquesters\Payment\Support\PaymentWindow;
 
 /**
  * The page an order is paid online on (/payment/checkout/{order uid}, a signed
@@ -32,6 +31,14 @@ class CheckoutController extends Controller
 
     public function show(Request $request, string $uid): View
     {
+        // The database is changing for a new version: nothing is read from it, they wait in line.
+        if (Deploying::on()) {
+            return view('payment::checkout.wait', [
+                'return' => CheckoutLinks::safeReturn($request->query('return')),
+                'link' => $request->getRequestUri(),
+                'message' => (string) rescue(fn () => ConfProvider::from(Module::PAYMENT)->payment_wait_message, 'We are updating Payments for a moment.', false),
+            ]);
+        }
         $order = Order::query()->with(['organisation', 'lines'])->where('uid', $uid)->firstOrFail();
         $page = [
             'order' => $order,
@@ -43,17 +50,8 @@ class CheckoutController extends Controller
         if ($order->isPaid()) {
             return view($this->gateway->checkoutView(), $page);
         }
-        // A new version is going live: who is paying already goes on, the others wait in line.
-        if (Deploying::on() && $order->isPayable() && PaymentWindow::mustWait(GatewayOrder::query()->where('order_id', $order->id)->latest('window_opened_at')->first())) {
-            return view('payment::checkout.wait', [
-                'return' => $page['return'],
-                'link' => CheckoutLinks::for($order, $page['return']),
-                'message' => (string) ConfProvider::from(Module::PAYMENT)->payment_wait_message,
-            ]);
-        }
         try {
             $page['gatewayOrder'] = $this->payments->start($order, $order->user_id ? (int) $order->user_id : null);
-            PaymentWindow::opened($page['gatewayOrder']);
         } catch (\DomainException|GatewayException $e) {
             static::logWarning('Online payment could not start', ['order' => $order->reference, 'reason' => $e->getMessage()]);
             $page['problem'] = $e->getMessage();
@@ -61,7 +59,6 @@ class CheckoutController extends Controller
 
         return view($this->gateway->checkoutView(), $page + [
             'account' => $this->gateway->account(),
-            'seconds' => PaymentWindow::seconds(),
             'amount' => $page['gatewayOrder'] ? OnlinePayments::minor($page['gatewayOrder']->amount) : 0,
         ]);
     }
@@ -69,6 +66,7 @@ class CheckoutController extends Controller
     /** The payment window's answer ({uid} = our gateway order). Trusted only through the gateway's signature. */
     public function confirm(Request $request, string $uid): JsonResponse
     {
+        abort_if(Deploying::on(), 503); // The page asks again in a moment.
         $gatewayOrder = GatewayOrder::query()->where('uid', $uid)->firstOrFail();
         $data = $request->validate([
             'payment_id' => ['required', 'string', 'max:64'],
@@ -86,24 +84,8 @@ class CheckoutController extends Controller
     /** Whether it is paid yet (the page asks while a payment is being confirmed). */
     public function status(string $uid): JsonResponse
     {
+        abort_if(Deploying::on(), 503);
         return $this->answer(GatewayOrder::query()->where('uid', $uid)->firstOrFail());
-    }
-
-    /** The page says its payment window was closed, or asks to open it again (ready false: wait in line, reload). */
-    public function window(Request $request, string $uid): JsonResponse
-    {
-        $gatewayOrder = GatewayOrder::query()->where('uid', $uid)->firstOrFail();
-        if ($request->input('open') !== '1') {
-            PaymentWindow::closed($gatewayOrder);
-
-            return response()->json(['success' => true]);
-        }
-        if (PaymentWindow::mustWait($gatewayOrder)) {
-            return response()->json(['success' => true, 'ready' => false]);
-        }
-        PaymentWindow::opened($gatewayOrder);
-
-        return response()->json(['success' => true, 'ready' => true]);
     }
 
     /** May those waiting in line go on? */

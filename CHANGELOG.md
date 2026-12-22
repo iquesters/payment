@@ -6,8 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added (22 Dec): a new version doesn't break a payment
-- **Who is paying online is known** (`payment_gateway_orders.window_opened_at`, `window_closed_at`; `Support\PaymentWindow`). While a new version goes live they finish; someone new waits in line on the payment page and goes on by themselves.
-- Settings `payment_window_minutes` (30: then Razorpay's window closes itself) and `payment_wait_message`. `payment:sync-online --now` also asks about the last minutes' payments.
+- **The payment page asks our server again until it answers** (up to about 5 minutes) after someone paid, so a restart in between loses nothing; nobody pays twice.
+- **While the database changes for a new version** (foundation `Deploying`), someone who starts to pay waits in line (setting `payment_wait_message`) and goes on by themselves; answers and Razorpay's messages are taken in afterwards. `payment:sync-online --now` also asks about the last minutes' payments.
 
 ### Fixed (22 Dec): what a person downloads about themselves
 - **A payment is with the buyer's order**, no longer with whoever recorded it: an organiser's file had other people's payments. Run the module's seeder after the update.
