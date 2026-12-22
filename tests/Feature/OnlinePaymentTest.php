@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Http;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Foundation\Reporting\ReportScope;
+use Iquesters\Foundation\Support\Deploying;
 use Iquesters\Payment\Gateway\GatewayException;
 use Iquesters\Payment\Models\GatewayMessage;
 use Iquesters\Payment\Models\GatewayOrder;
@@ -17,6 +18,7 @@ use Iquesters\Payment\Reports\MoneyReport;
 use Iquesters\Payment\Services\Ledger;
 use Iquesters\Payment\Services\OnlinePayments;
 use Iquesters\Payment\Support\CheckoutLinks;
+use Iquesters\Payment\Support\PaymentWindow;
 use Iquesters\Payment\Tests\Concerns\UsesRazorpay;
 use Iquesters\Payment\Tests\TestCase;
 use Laravel\Sanctum\Sanctum;
@@ -496,7 +498,7 @@ class OnlinePaymentTest extends TestCase
         $this->razorpayOn();
         $club = $this->makeOrganisation();
         $this->takesOnline($club);
-        PaymentMethod::create(['organisation_id' => $club->id, 'kind' => PaymentMethod::KIND_UPI, 'label' => 'UPI', 'is_active' => true, 'settings' => ['upi_id' => 'ttv.alumni@okaxis']]);
+        PaymentMethod::create(['organisation_id' => $club->id, 'kind' => PaymentMethod::KIND_UPI, 'label' => 'UPI', 'is_active' => true, 'upi_id' => 'ttv.alumni@okaxis']);
         $buyer = $this->makeUser();
         $order = $this->makeOrder($club, $buyer);
         app(OrderService::class)->startPayment($order, $buyer->id);
@@ -518,5 +520,66 @@ class OnlinePaymentTest extends TestCase
         $this->webhook('payment.captured', ['payment' => $this->payAtRazorpay($row)])->assertOk();
         $this->assertSame([Payment::STATUS_REJECTED, 'Paid online'], [$proof->fresh()->status, $proof->fresh()->reason]);
         $this->assertTrue($order->fresh()->isPaid());
+    }
+
+    public function test_a_new_version_waits_for_who_is_paying_and_others_wait_in_line(): void
+    {
+        $this->freezeSecond();
+        $this->razorpayOn();
+        $club = $this->makeOrganisation();
+        $this->takesOnline($club);
+        $first = $this->makeOrder($club, $this->makeUser(), 600);
+        $second = $this->makeOrder($club, $this->makeUser(), 600);
+        $second->forceFill(['reference' => 'TTV-MEET-0002', 'pay_by' => now()->addMinutes(10)])->save();
+
+        try {
+            $this->get(CheckoutLinks::for($first))->assertOk()->assertSee('checkout.razorpay.com');
+            $row = GatewayOrder::query()->sole();
+            $window = '/payment/checkout/'.$row->uid.'/window';
+            Deploying::pause();
+            $this->getJson('/payment/checkout-ready')->assertExactJson(['ready' => false]);
+            $this->assertSame(['people paying online' => 1], Deploying::remaining());
+
+            // Someone new: in line, nothing started at Razorpay. The one paying may load the page again.
+            $this->get(CheckoutLinks::for($second))->assertOk()->assertSee('next in line')->assertSee('updating Payments')->assertDontSee('checkout.razorpay.com');
+            $this->assertSame(1, GatewayOrder::query()->count());
+            $this->get(CheckoutLinks::for($first))->assertOk()->assertSee('checkout.razorpay.com');
+
+            // Closed without paying: nobody left; opening it again waits too.
+            $this->post($window)->assertOk();
+            $this->assertSame([], Deploying::remaining());
+            $this->postJson($window, ['open' => '1'])->assertOk()->assertJson(['ready' => false]);
+
+            // The time to pay stands still, and goes on afterwards.
+            $this->travel(15)->minutes();
+            $this->assertTrue($second->fresh()->isPayable());
+            Deploying::resume();
+            $this->assertSame(10, (int) round(now()->diffInMinutes($second->fresh()->pay_by)));
+            $this->get(CheckoutLinks::for($second))->assertOk()->assertSee('checkout.razorpay.com');
+            $this->postJson($window, ['open' => '1'])->assertOk()->assertJson(['ready' => true]);
+        } finally {
+            @unlink(storage_path('app/deploying'));
+        }
+    }
+
+    public function test_paying_ends_the_wait_and_so_does_a_window_that_closed_itself(): void
+    {
+        $this->razorpayOn();
+        $this->paymentConf(['payment_window_minutes' => 20]);
+        $club = $this->makeOrganisation();
+        $this->takesOnline($club);
+        $order = $this->makeOrder($club, $this->makeUser(), 600);
+        $this->get(CheckoutLinks::for($order))->assertOk()->assertSee('1200'); // Razorpay closes it after 20 minutes
+        $row = GatewayOrder::query()->sole();
+
+        $this->assertSame(1, PaymentWindow::count());
+        $this->travel(21)->minutes();
+        $this->assertSame(0, PaymentWindow::count());
+
+        $this->get(CheckoutLinks::for($order))->assertOk();
+        $this->assertSame(1, PaymentWindow::count());
+        $payment = $this->payAtRazorpay($row);
+        $this->postJson('/payment/checkout/'.$row->uid.'/confirm', ['payment_id' => $payment['id'], 'signature' => $this->windowSignature($row, $payment['id'])])->assertOk();
+        $this->assertSame(0, PaymentWindow::count());
     }
 }

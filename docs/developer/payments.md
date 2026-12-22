@@ -95,10 +95,10 @@ Saving different payout details (`PayoutAccount::matches()` compares them) sets 
 
 ## Tables
 
-- `payment_methods`: per organisation and kind (`upi_manual`, `cash`, `razorpay`), `settings` JSON (`upi_id`, `payee_name`, `instructions`), `is_active`.
+- `payment_methods`: per organisation and kind (`upi_manual`, `cash`, `razorpay`), with each setting a column: `upi_id`, `payee_name`, `instructions`, `utr_field`, `proof_field` (UPI), `fee_bearer` (online); `is_active`. Read with `$method->setting('upi_id')`.
 - `payment_gateway_orders`: one try at paying an order online (amounts, fees, the gateway's ids). `payment_gateway_events`: the gateway's messages, handled once.
 - `payment_ledger`: each organisation's online money (collected, fees, refunds, withdrawals); `available_at`: when it can be withdrawn. `payment_withdrawals`, `payment_payout_accounts` (encrypted; `paused_until` after a change).
-- `payment_receipts`: number and a copy of what it said when issued.
+- `payment_receipts`: number and what it said when issued, as columns (title, `seller_*`, subtotal, discount, total, `tax_*` on a tax invoice, `paid_how`, `paid_reference`, `payer_fee`, `paid_on`); its lines in `payment_receipt_lines` (description, quantity, total, full). `$receipt->toData()` gives it as the receipt page shows it. No JSON columns (team rule).
 - `payments`: order, kind, amount, UTR, paid on, proof file, status (`submitted`, `verified`, `rejected`), note / reason, who sent and who verified.
 
 ## Donate (apps)

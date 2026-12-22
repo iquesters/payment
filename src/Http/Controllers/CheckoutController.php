@@ -12,7 +12,11 @@ use Iquesters\Payment\Gateway\GatewayException;
 use Iquesters\Payment\Gateway\OnlineGateway;
 use Iquesters\Payment\Models\GatewayOrder;
 use Iquesters\Payment\Services\OnlinePayments;
+use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\Support\Deploying;
+use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Support\CheckoutLinks;
+use Iquesters\Payment\Support\PaymentWindow;
 
 /**
  * The page an order is paid online on (/payment/checkout/{order uid}, a signed
@@ -39,8 +43,17 @@ class CheckoutController extends Controller
         if ($order->isPaid()) {
             return view($this->gateway->checkoutView(), $page);
         }
+        // A new version is going live: who is paying already goes on, the others wait in line.
+        if (Deploying::on() && $order->isPayable() && PaymentWindow::mustWait(GatewayOrder::query()->where('order_id', $order->id)->latest('window_opened_at')->first())) {
+            return view('payment::checkout.wait', [
+                'return' => $page['return'],
+                'link' => CheckoutLinks::for($order, $page['return']),
+                'message' => (string) ConfProvider::from(Module::PAYMENT)->payment_wait_message,
+            ]);
+        }
         try {
             $page['gatewayOrder'] = $this->payments->start($order, $order->user_id ? (int) $order->user_id : null);
+            PaymentWindow::opened($page['gatewayOrder']);
         } catch (\DomainException|GatewayException $e) {
             static::logWarning('Online payment could not start', ['order' => $order->reference, 'reason' => $e->getMessage()]);
             $page['problem'] = $e->getMessage();
@@ -48,6 +61,7 @@ class CheckoutController extends Controller
 
         return view($this->gateway->checkoutView(), $page + [
             'account' => $this->gateway->account(),
+            'seconds' => PaymentWindow::seconds(),
             'amount' => $page['gatewayOrder'] ? OnlinePayments::minor($page['gatewayOrder']->amount) : 0,
         ]);
     }
@@ -73,6 +87,29 @@ class CheckoutController extends Controller
     public function status(string $uid): JsonResponse
     {
         return $this->answer(GatewayOrder::query()->where('uid', $uid)->firstOrFail());
+    }
+
+    /** The page says its payment window was closed, or asks to open it again (ready false: wait in line, reload). */
+    public function window(Request $request, string $uid): JsonResponse
+    {
+        $gatewayOrder = GatewayOrder::query()->where('uid', $uid)->firstOrFail();
+        if ($request->input('open') !== '1') {
+            PaymentWindow::closed($gatewayOrder);
+
+            return response()->json(['success' => true]);
+        }
+        if (PaymentWindow::mustWait($gatewayOrder)) {
+            return response()->json(['success' => true, 'ready' => false]);
+        }
+        PaymentWindow::opened($gatewayOrder);
+
+        return response()->json(['success' => true, 'ready' => true]);
+    }
+
+    /** May those waiting in line go on? */
+    public function ready(): JsonResponse
+    {
+        return response()->json(['ready' => ! Deploying::on()]);
     }
 
     private function answer(GatewayOrder $gatewayOrder): JsonResponse

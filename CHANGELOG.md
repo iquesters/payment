@@ -5,6 +5,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (22 Dec): a new version doesn't break a payment
+- **Who is paying online is known** (`payment_gateway_orders.window_opened_at`, `window_closed_at`; `Support\PaymentWindow`). While a new version goes live they finish; someone new waits in line on the payment page and goes on by themselves.
+- Settings `payment_window_minutes` (30: then Razorpay's window closes itself) and `payment_wait_message`. `payment:sync-online --now` also asks about the last minutes' payments.
+
+### Fixed (22 Dec): what a person downloads about themselves
+- **A payment is with the buyer's order**, no longer with whoever recorded it: an organiser's file had other people's payments. Run the module's seeder after the update.
+
+### Added (22 Dec): History tab
+- **Records open with a History tab** for super-admins and the organisation's admins. After the update, run the module's seeder once: it adds the tab to the tables.
+
+### Changed (22 Dec): 0 = the system (team rule)
+- **`created_by` / `updated_by` are a user's id, `0` for the system (a seeder, a job, a visitor not signed in), and empty only when our code forgot to say who**, so a mistake can be found (foundation `Support\Author`). Migration `2026_12_22_000009_payment_authors_zero_is_system`: the columns are nullable with no default and no foreign key to users, and the rows that were empty, which meant the system, become 0.
+
+### Added (22 Dec)
+- **Payments, withdrawals and settings are in the activity log** (`Support\PaymentActivity`): who confirmed, refused or recorded a payment, paid online, asked for, sent, refused or cancelled a withdrawal, changed where withdrawals go or the payment settings (old and new values). Never a UTR, UPI ID, account number, key or note.
+- **Payment screenshots go with the account**: when a deleted account's wait is over (user-management `account_deletion_days`, 30 by default), the screenshots of its payments are removed. The payments stay: amount, date, UTR and status.
+- **Its tables are registered as entities** (PaymentSeeder): whose record it is, which fields are personal (masked in the activity log, in a person's export), what each belongs to. The generic entity API may only read them, and only platform admins; nothing changes for the module's own pages. Run `payment:seed`.
+
+### Changed (22 Dec): no JSON in the payment tables (team rule)
+- **A payment method's settings are columns** (migration `2026_12_22_000001_payment_json_to_columns`): `payment_methods.settings` → `upi_id`, `payee_name`, `instructions`, `utr_field`, `proof_field`, `fee_bearer`. `setting($key)` reads them as before; save them as columns (`'upi_id' => …`, not `'settings' => [...]`).
+- **A receipt is columns and lines**: `payment_receipts.data` → title, seller, sums, tax, how it was paid, paid on; its lines → the new `payment_receipt_lines`. `$receipt->toData()` gives what the receipt page shows (the page is unchanged). Every row is converted; `down()` puts the JSON back. Checked on a copy of a database: forward and back gives the same JSON.
+
+### Changed (22 Dec): genders from master data
+- **The donation form's genders are master data** (foundation's list `gender`, `MasterList`): an admin renames, reorders or hides one and the form and its check follow at once. A gender kept in words on an order still fills in after a rename. The donate API fills the options in (user-interface `FormSchemaOptions`). `Donations::GENDERS` is deprecated: use `Donations::genders()`.
+
+### Added (21 Dec)
+- **Your own gender filled in when donating**, once you have saved it in your profile; until then a tick box under *Gender (optional)* saves it (foundation `PersonGender`). Needs foundation 2.7.
+
 ### Fixed (review, 21 Dec)
 - **Payments made with Razorpay's test keys are no longer counted as money**: they pay the order, but are left out of an organisation's balance, what it can withdraw, its Money page and the *Online money* report (`LedgerEntry::real()`; also for test payments made before).
 - **A refund told before its payment** (Razorpay doesn't keep the order of its messages) was dropped. The payment is now looked up and entered first, then the refund; when Razorpay can't be asked just then, the message isn't marked handled and is told again.

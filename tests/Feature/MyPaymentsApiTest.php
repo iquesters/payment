@@ -75,7 +75,7 @@ class MyPaymentsApiTest extends TestCase
         PaymentMethod::create([
             'organisation_id' => $club->id, 'kind' => PaymentMethod::KIND_UPI, 'label' => 'UPI', 'is_active' => true,
             // The transaction ID is enough here (a screenshot is required by default).
-            'settings' => ['upi_id' => 'alpha.alumni@okaxis', 'payee_name' => 'Alpha Alumni', 'proof_field' => 'optional'],
+            'upi_id' => 'alpha.alumni@okaxis', 'payee_name' => 'Alpha Alumni', 'proof_field' => 'optional',
         ]);
         $me = $this->makeUser();
         $order = $this->makeOrder($club, $me, 1200);
@@ -109,7 +109,7 @@ class MyPaymentsApiTest extends TestCase
         $club = $this->makeOrganisation('Alpha Alumni');
         PaymentMethod::create([
             'organisation_id' => $club->id, 'kind' => PaymentMethod::KIND_UPI, 'label' => 'UPI', 'is_active' => true,
-            'settings' => ['upi_id' => 'alpha.alumni@okaxis', 'proof_field' => 'required'],
+            'upi_id' => 'alpha.alumni@okaxis', 'proof_field' => 'required',
         ]);
         Storage::fake('local');
         $me = $this->makeUser();

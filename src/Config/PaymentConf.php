@@ -40,6 +40,12 @@ class PaymentConf extends BaseConf
      */
     protected bool $razorpay_enabled;
 
+    /** Minutes the payment window stays open; then it closes itself. A new version of the site waits for open ones. */
+    protected int $payment_window_minutes;
+
+    /** What someone reads who starts to pay just while a new version goes live (they wait in line). */
+    protected string $payment_wait_message;
+
     protected string $razorpay_key_id;
 
     protected string $razorpay_key_secret;
@@ -75,6 +81,8 @@ class PaymentConf extends BaseConf
         $default_values->proof_max_kb = 5120;
         $default_values->donation_label = 'Donate';
         $default_values->razorpay_enabled = false;
+        $default_values->payment_window_minutes = 30;
+        $default_values->payment_wait_message = 'We are updating Payments for a moment.';
         $default_values->razorpay_key_id = '';
         $default_values->razorpay_key_secret = '';
         $default_values->razorpay_webhook_secret = '';
@@ -96,6 +104,8 @@ class PaymentConf extends BaseConf
             'proof_max_kb' => 'integer|between:100,20480',
             'donation_label' => 'string|min:2|max:30',
             'razorpay_enabled' => 'boolean',
+            'payment_window_minutes' => 'integer|between:5,120',
+            'payment_wait_message' => 'string|min:5|max:200',
             'razorpay_key_id' => 'nullable|string|max:100',
             'razorpay_key_secret' => 'nullable|string|max:200',
             'razorpay_webhook_secret' => 'nullable|string|max:200',

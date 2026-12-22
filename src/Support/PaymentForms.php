@@ -2,9 +2,12 @@
 
 namespace Iquesters\Payment\Support;
 
+use Iquesters\Foundation\Support\Author;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Iquesters\Commerce\Models\Product;
+use Iquesters\Foundation\Support\MasterList;
+use Iquesters\Foundation\Support\PersonGender;
 use Iquesters\Foundation\Support\Phone;
 use Iquesters\Foundation\Support\Uid;
 use Iquesters\Organisation\Models\Organisation;
@@ -124,9 +127,12 @@ class PaymentForms
                 ['id' => 'name', 'label' => 'Full name', 'type' => 'text', 'required' => true, 'maxLength' => 255],
                 // Their own email and mobile: Verify, then a tick (user-interface "verify": "self").
                 ['id' => 'email', 'label' => 'Email', 'type' => 'email', 'readonly' => true, 'helperText' => 'Your account\'s email: the confirmation goes here.', 'verify' => 'self'],
-                ['id' => 'phone_code', 'label' => 'Country code', 'type' => 'select', 'default' => '+91', 'options' => Phone::options()],
+                ['id' => 'phone_code', 'label' => 'Country code', 'type' => 'select', 'default' => Phone::defaultCode(), 'options' => Phone::options()],
                 ['id' => 'phone', 'label' => 'Mobile', 'type' => 'tel', 'required' => true, 'maxLength' => 20, 'placeholder' => 'e.g. 98000 00000', 'codeField' => 'phone_code', 'verify' => 'self'],
-                ['id' => 'gender', 'label' => 'Gender (optional)', 'type' => 'select', 'options' => self::choices(Donations::GENDERS)],
+                // Master data (filled in when the form is served): an admin's change shows at once.
+                ['id' => 'gender', 'label' => 'Gender (optional)', 'type' => 'select'] + MasterList::from(PersonGender::LIST),
+                // "Save my gender to my profile", while none is saved.
+                ...PersonGender::fields(),
                 ['id' => 'address', 'label' => 'Address (optional)', 'type' => 'textarea', 'rows' => 2, 'maxLength' => 500],
                 // Set when changing a donation not yet paid (its order).
                 ['id' => 'order', 'type' => 'hidden'],
@@ -377,6 +383,7 @@ class PaymentForms
 
         $existing = DB::table('form_schemas')->where('slug', $slug)->first(['uid', 'created_at']);
         DB::table('form_schemas')->updateOrInsert(['slug' => $slug], [
+            ...Author::system(),
             'uid' => $existing->uid ?? Uid::make(),
             'name' => $name,
             'description' => "Payment module form ({$slug}); payment:seed rebuilds it",

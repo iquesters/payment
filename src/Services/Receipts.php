@@ -62,23 +62,35 @@ class Receipts
             $invoice = $seller['gstin'] !== '' && $seller['gst_rate'] > 0 && $taxable;
             $paidAt = Carbon::instance($order->paid_at ?? now())->timezone('Asia/Kolkata');
 
+            // As it is today: a later change of the organisation's details doesn't change it.
+            $tax = $invoice ? $this->tax($order, $seller['gst_rate']) : null;
+            $payment = $this->payment($order);
             $receipt = Receipt::create([
                 'organisation_id' => $order->organisation_id,
                 'order_id' => $order->id,
                 'number' => $this->orders->nextReference($order->organisation, ($invoice ? 'INV-' : 'RCT-').self::financialYear($paidAt)),
                 'issued_at' => now(),
-                'data' => [
-                    'title' => $invoice ? 'Tax invoice' : 'Receipt',
-                    'seller' => $seller,
-                    'lines' => $order->groupedLines()->all(),
-                    'subtotal' => (float) $order->subtotal,
-                    'discount' => (float) $order->discount_total,
-                    'total' => (float) $order->total,
-                    'tax' => $invoice ? $this->tax($order, $seller['gst_rate']) : null,
-                    'payment' => $this->payment($order),
-                    'paid_on' => $paidAt->toDateString(),
-                ],
+                'title' => $invoice ? 'Tax invoice' : 'Receipt',
+                'seller_name' => $seller['name'],
+                'seller_address' => $seller['address'] ?: null,
+                'seller_gstin' => $seller['gstin'] ?: null,
+                'seller_gst_rate' => $seller['gst_rate'],
+                'seller_sac' => $seller['sac'] ?: null,
+                'subtotal' => (float) $order->subtotal,
+                'discount' => (float) $order->discount_total,
+                'total' => (float) $order->total,
+                'tax_rate' => $tax['rate'] ?? null,
+                'tax_taxable' => $tax['taxable'] ?? null,
+                'tax_cgst' => $tax['cgst'] ?? null,
+                'tax_sgst' => $tax['sgst'] ?? null,
+                'paid_how' => $payment['how'],
+                'paid_reference' => $payment['reference'],
+                'payer_fee' => $payment['fee'],
+                'paid_on' => $paidAt->toDateString(),
             ]);
+            foreach ($order->groupedLines()->values() as $sort => $line) {
+                $receipt->lines()->create(['description' => mb_substr($line['description'], 0, 500), 'quantity' => $line['quantity'], 'total' => $line['total'], 'full' => $line['full'], 'sort' => $sort]);
+            }
             static::logInfo('Receipt made', ['order' => $order->reference, 'receipt' => $receipt->number]);
 
             return $receipt;

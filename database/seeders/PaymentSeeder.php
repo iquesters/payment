@@ -79,6 +79,7 @@ class PaymentSeeder extends BaseSeeder
                     'description' => 'Payments people sent; check each against the bank statement',
                     'schema' => [
                         'entity' => 'payments',
+                        'history' => true,
                         'data_url' => '/payment/payments/data',
                         'create' => ['form' => PaymentForms::MARK_PAID, 'label' => 'Record a payment'],
                         // Each row as a card: the order, a coloured status badge, amount, UTR, a rejection's reason.
@@ -124,6 +125,7 @@ class PaymentSeeder extends BaseSeeder
                     'description' => 'Money collected online, asked for and sent',
                     'schema' => [
                         'entity' => 'payment_withdrawals',
+                        'history' => true,
                         'data_url' => '/payment/withdrawals/data',
                         'record' => [
                             ['html' => '/payment/withdrawals/{uid}/summary', 'title' => 'Withdrawal'],
@@ -161,6 +163,24 @@ class PaymentSeeder extends BaseSeeder
                 'permission' => self::MANAGE_PERMISSION,
             ],
         ],
+    ];
+
+    /**
+     * Its tables as entities (foundation's EntityDefinitions): whose record it is, which fields are
+     * personal (masked in logs, in the person's export), what it belongs to. Changed only by this
+     * module's own code: the generic entity API may only read them (platform admins).
+     */
+    protected array $entities = [
+        'payment_methods' => ['table_name' => 'payment_methods', 'fields' => [], 'parent' => ['organisations', 'organisation_id'], 'api_writes' => false],
+        // No "person": it is the buyer's, with their order; submitted_by may be the organiser who recorded it.
+        'payments' => ['table_name' => 'payments', 'fields' => [], 'personal' => ['utr', 'proof_path', 'proof_name', 'note', 'reason'], 'parent' => ['orders', 'order_id'], 'api_writes' => false],
+        'payment_receipts' => ['table_name' => 'payment_receipts', 'fields' => [], 'parent' => ['orders', 'order_id'], 'api_writes' => false],
+        'payment_receipt_lines' => ['table_name' => 'payment_receipt_lines', 'fields' => [], 'parent' => ['payment_receipts', 'receipt_id'], 'api_writes' => false],
+        'payment_gateway_orders' => ['table_name' => 'payment_gateway_orders', 'fields' => [], 'parent' => ['orders', 'order_id'], 'api_writes' => false],
+        'payment_gateway_events' => ['table_name' => 'payment_gateway_events', 'fields' => [], 'api_writes' => false],
+        'payment_ledger' => ['table_name' => 'payment_ledger', 'fields' => [], 'parent' => ['organisations', 'organisation_id'], 'api_writes' => false],
+        'payment_withdrawals' => ['table_name' => 'payment_withdrawals', 'fields' => [], 'parent' => ['organisations', 'organisation_id'], 'api_writes' => false],
+        'payment_payout_accounts' => ['table_name' => 'payment_payout_accounts', 'fields' => [], 'personal' => ['details'], 'parent' => ['organisations', 'organisation_id'], 'api_writes' => false],
     ];
 
     protected array $permissions = [

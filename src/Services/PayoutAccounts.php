@@ -2,6 +2,7 @@
 
 namespace Iquesters\Payment\Services;
 
+use Iquesters\Foundation\Activity\ActivityLog;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
 use Iquesters\Foundation\Support\ConfProvider;
@@ -48,6 +49,7 @@ class PayoutAccounts
         if ($changed) {
             // Who changed it matters; the numbers don't belong in a log.
             static::logInfo('Payout account changed', ['organisation' => $organisation->uid, 'by' => (int) $by->getAuthIdentifier(), 'paused_until' => $account->paused_until?->toIso8601String()]);
+            ActivityLog::record('payment.payout_account_changed', $account, ['kind' => $kind, 'paused_until' => $account->paused_until], (int) $organisation->id, (int) $by->getAuthIdentifier());
             PaymentNotifications::payoutAccountChanged($organisation, $account, $by);
         }
 

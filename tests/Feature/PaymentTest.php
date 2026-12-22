@@ -31,7 +31,7 @@ class PaymentTest extends TestCase
             'kind' => PaymentMethod::KIND_UPI,
             'label' => 'UPI',
             'is_active' => true,
-            'settings' => ['upi_id' => 'ttv.alumni@okaxis', 'payee_name' => 'TTV Alumni', 'instructions' => 'Pay once.'],
+            'upi_id' => 'ttv.alumni@okaxis', 'payee_name' => 'TTV Alumni', 'instructions' => 'Pay once.',
         ]);
     }
 

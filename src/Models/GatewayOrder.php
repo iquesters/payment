@@ -34,6 +34,8 @@ class GatewayOrder extends Model
         'platform_fee' => 'decimal:2',
         'refunded' => 'decimal:2',
         'paid_at' => 'datetime',
+        'window_opened_at' => 'datetime',
+        'window_closed_at' => 'datetime',
     ];
 
     protected static function booted(): void

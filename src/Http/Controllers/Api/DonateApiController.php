@@ -12,6 +12,7 @@ use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Payment\Support\DonationOrders;
 use Iquesters\Payment\Support\Donations;
 use Iquesters\Payment\Support\PaymentForms;
+use Iquesters\UserInterface\Support\FormSchemaOptions;
 
 /**
  * Giving to an organisation from an app (Bearer token), the website's /donate/{uid} form,
@@ -40,7 +41,8 @@ class DonateApiController extends Controller
             return ApiResponse::validationError([], 'You have gone on to pay, so this donation can no longer be changed.');
         }
         $verified = Donations::verified($user);
-        $form = PaymentForms::donation($organisation, $product);
+        // Master data lists' options filled in (the website's forms get them from user-interface's form API).
+        $form = FormSchemaOptions::expand(PaymentForms::donation($organisation, $product));
 
         return ApiResponse::success([
             'organisation' => ['uid' => $organisation->uid, 'name' => $organisation->name],

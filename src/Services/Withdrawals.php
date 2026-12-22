@@ -2,6 +2,7 @@
 
 namespace Iquesters\Payment\Services;
 
+use Iquesters\Payment\Support\PaymentActivity;
 use Illuminate\Support\Facades\DB;
 use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Foundation\Support\ConfProvider;
@@ -67,6 +68,7 @@ class Withdrawals
             return $withdrawal;
         });
         static::logInfo('Withdrawal asked', ['withdrawal' => $withdrawal->uid, 'amount' => (string) $withdrawal->amount, 'by' => $userId]);
+        PaymentActivity::withdrawal('asked', $withdrawal, $userId);
         PaymentNotifications::withdrawalAsked($withdrawal);
 
         return $withdrawal;
@@ -85,6 +87,7 @@ class Withdrawals
             return $row;
         });
         static::logInfo('Withdrawal being sent', ['withdrawal' => $withdrawal->uid, 'by' => $adminId]);
+        PaymentActivity::withdrawal('sending', $withdrawal, $adminId);
 
         return $withdrawal;
     }
@@ -136,6 +139,7 @@ class Withdrawals
             return $row;
         });
         static::logInfo('Withdrawal '.$status, ['withdrawal' => $withdrawal->uid, 'by' => $by]);
+        PaymentActivity::withdrawal($status, $withdrawal, $by);
 
         return $withdrawal;
     }

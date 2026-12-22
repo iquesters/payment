@@ -2,6 +2,8 @@
 
 namespace Iquesters\Payment\Services;
 
+use Iquesters\Payment\Support\PaymentActivity;
+use Iquesters\Foundation\Activity\ActivityLog;
 use Illuminate\Support\Facades\DB;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Commerce\Services\OrderService;
@@ -166,6 +168,7 @@ class OnlinePayments
         $recorded = DB::transaction(fn () => $this->record($gatewayOrder, $payment));
         if ($recorded) {
             static::logInfo('Order paid online', ['gateway_order' => $gatewayOrder->uid, 'payment' => $recorded->uid]);
+            PaymentActivity::payment('paid_online', $recorded, $gatewayOrder->created_by ? (int) $gatewayOrder->created_by : null);
             PaymentNotifications::send('payment.verified', $recorded);
         }
 
@@ -229,6 +232,7 @@ class OnlinePayments
             ]);
             $row->update(['refunded' => round((float) $row->refunded + $taken, 2)]);
             static::logInfo('Online payment refunded', ['gateway_order' => $row->uid, 'amount' => $taken]);
+            ActivityLog::record('payment.online_refunded', $row, ['amount' => $taken]);
         });
     }
 
@@ -285,7 +289,7 @@ class OnlinePayments
             'utr' => $payment->id,
             'paid_on' => now()->toDateString(),
             'status' => Payment::STATUS_VERIFIED,
-            'submitted_by' => $row->created_by,
+            'submitted_by' => $row->created_by ?: null,
             'verified_at' => now(),
         ]);
         // Proof of a UPI payment sent earlier for the same order is superseded.

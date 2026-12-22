@@ -2,6 +2,10 @@
 
 namespace Iquesters\Payment;
 
+use Iquesters\Foundation\Support\Deploying;
+use Iquesters\Payment\Support\PaymentActivity;
+use Iquesters\Payment\Support\PaymentWindow;
+use Iquesters\Foundation\Activity\ActivityLog;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Event;
 use Iquesters\Commerce\Events\OrderPaid;
@@ -54,11 +58,17 @@ class PaymentServiceProvider extends BaseServiceProvider
         // Merging accounts (foundation AccountLifecycle): payments move to the kept account.
         AccountData::register();
 
+        // Its actions in the activity log, in words.
+        ActivityLog::actions('payment', PaymentActivity::ACTIONS);
+
         // Its messages (payment details received, confirmed, not accepted), when notifications is installed.
         PaymentNotifications::register();
 
         // Every paid order gets its receipt number at once, so the numbers follow the payments.
         Event::listen(OrderPaid::class, MakeReceipt::class);
+
+        // A new version goes live only when nobody has the payment window open.
+        Deploying::finishFirst('payment', 'people paying online', fn () => PaymentWindow::count());
 
         // A payment we weren't told about is asked for.
         $this->callAfterResolving(Schedule::class, fn (Schedule $schedule) => $schedule->command('payment:sync-online')->everyTenMinutes()->withoutOverlapping());

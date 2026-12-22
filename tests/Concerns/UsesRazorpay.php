@@ -54,7 +54,7 @@ trait UsesRazorpay
             'kind' => PaymentMethod::KIND_RAZORPAY,
             'label' => 'Online',
             'is_active' => true,
-            'settings' => ['fee_bearer' => $feeBearer],
+            'fee_bearer' => $feeBearer,
         ]);
     }
 

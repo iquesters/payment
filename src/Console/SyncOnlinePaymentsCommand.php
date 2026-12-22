@@ -23,7 +23,7 @@ class SyncOnlinePaymentsCommand extends Command
 {
     use Loggable;
 
-    protected $signature = 'payment:sync-online {--days=3 : How far back to look}';
+    protected $signature = 'payment:sync-online {--days=3 : How far back to look} {--now : Also those used in the last minutes}';
 
     protected $description = 'Confirm online payments the gateway took but could not tell us about';
 
@@ -44,7 +44,7 @@ class SyncOnlinePaymentsCommand extends Command
             ->where('account', $gateway->account())
             ->where('updated_at', '>=', now()->subDays(max(1, (int) $this->option('days'))))
             // Someone may be paying it right now.
-            ->where('updated_at', '<=', now()->subMinutes(5));
+            ->when(! $this->option('now'), fn ($q) => $q->where('updated_at', '<=', now()->subMinutes(5)));
         $failed = 0;
         $inARow = 0;
         foreach ($waiting->lazyById(100) as $row) {

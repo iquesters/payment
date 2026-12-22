@@ -23,6 +23,6 @@ class ReceiptController extends Controller
         $receipt = $receipts->for($order);
         abort_unless($receipt, 404, 'This order has no receipt.');
 
-        return view('payment::receipt', ['order' => $order, 'receipt' => $receipt, 'data' => (array) $receipt->data]);
+        return view('payment::receipt', ['order' => $order, 'receipt' => $receipt, 'data' => $receipt->toData()]);
     }
 }
