@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (22 Dec): updating the database
+- **The conversion of payment methods and receipts can run again after it stopped halfway** (`php artisan migrate`): nothing is lost and nothing is there twice.
+
 ### Added (22 Dec): a new version doesn't break a payment
 - **The payment page asks our server again until it answers** (up to about 5 minutes) after someone paid, so a restart in between loses nothing; nobody pays twice.
 - **While the database changes for a new version** (foundation `Deploying`), someone who starts to pay waits in line (setting `payment_wait_message`) and goes on by themselves; answers and Razorpay's messages are taken in afterwards. `payment:sync-online --now` also asks about the last minutes' payments.

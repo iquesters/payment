@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Iquesters\Foundation\Database\SchemaHardening;
 
 /**
  * No JSON in the payment tables (team rule: entity tables have normal columns only, a list its
@@ -23,7 +24,7 @@ return new class extends Migration
     public function up(): void
     {
         if (Schema::hasColumn('payment_methods', 'settings')) {
-            Schema::table('payment_methods', function (Blueprint $table) {
+            SchemaHardening::addColumns('payment_methods', function (Blueprint $table) {
                 $table->string('upi_id', 100)->nullable()->after('label');
                 $table->string('payee_name')->nullable()->after('upi_id');
                 $table->text('instructions')->nullable()->after('payee_name');
@@ -56,7 +57,7 @@ return new class extends Migration
             });
         }
         if (Schema::hasColumn('payment_receipts', 'data')) {
-            Schema::table('payment_receipts', function (Blueprint $table) {
+            SchemaHardening::addColumns('payment_receipts', function (Blueprint $table) {
                 $table->string('title', 40)->default('Receipt')->after('number');
                 $table->string('seller_name')->default('')->after('title');
                 $table->text('seller_address')->nullable()->after('seller_name');
@@ -125,6 +126,8 @@ return new class extends Migration
             'paid_on' => $data['paid_on'] ?? null,
         ]);
         $now = now();
+        // Again after a stop halfway: its lines once.
+        DB::table('payment_receipt_lines')->where('receipt_id', $receipt->id)->delete();
         foreach (array_values((array) ($data['lines'] ?? [])) as $sort => $line) {
             DB::table('payment_receipt_lines')->insert([
                 'receipt_id' => $receipt->id,
