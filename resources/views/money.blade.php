@@ -27,13 +27,6 @@
                     <div class="small text-muted">{{ $organisation->name }}: you can withdraw</div>
                     <div class="fs-3 fw-semibold lh-sm">{{ $show($money['available']) }}</div>
                 </div>
-                @if ($organisations->count() > 1)
-                    <select class="form-select form-select-sm w-auto" aria-label="Organisation" onchange="if (this.value) window.location = this.value">
-                        @foreach ($organisations as $org)
-                            <option value="{{ route('payment.money.show', $org->uid) }}" @selected($org->uid === $organisation->uid)>{{ $org->name }}</option>
-                        @endforeach
-                    </select>
-                @endif
             </div>
             <div class="row g-3 small">
                 @foreach ($cards as [$label, $amount, $note])

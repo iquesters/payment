@@ -8,13 +8,13 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
-use Iquesters\Foundation\System\Http\ApiResponse;
 use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Foundation\Support\LocalTime;
+use Iquesters\Foundation\System\Http\ApiResponse;
 use Iquesters\Foundation\System\Traits\Loggable;
+use Iquesters\Organisation\Http\Controllers\Concerns\FollowsHeaderOrganisation;
 use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Organisation\Support\OrganisationAccess;
-use Iquesters\Organisation\Support\OrganisationContext;
 use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Models\LedgerEntry;
 use Iquesters\Payment\Models\PayoutAccount;
@@ -33,31 +33,28 @@ use Iquesters\Payment\Support\UpiLink;
  */
 class MoneyController extends Controller
 {
-    use Loggable;
+    use FollowsHeaderOrganisation, Loggable;
 
     public function __construct(private Ledger $ledger, private Withdrawals $withdrawals, private PayoutAccounts $accounts) {}
 
-    /** The organisation worked in, else the first one managed. */
-    public function index(Request $request): RedirectResponse
+    /** The money of the organisation chosen in the header. */
+    public function index(Request $request): View
     {
-        $ids = PaymentAccess::organisationIds($request->user());
-        $context = app()->bound(OrganisationContext::class) ? app(OrganisationContext::class)->current($request->user()) : null;
-        $organisation = $context && in_array((int) $context->id, $ids, true)
-            ? $context
-            : Organisation::query()->whereIn('id', $ids)->orderBy('name')->first();
-        abort_unless($organisation, 404, 'Create an organisation first.');
-
-        return redirect()->route('payment.money.show', $organisation->uid);
+        return $this->forHeaderOrganisation($request, PaymentAccess::organisationIds($request->user()), 'Money', fn (Organisation $o) => $this->page($o));
     }
 
-    public function show(Request $request, string $uid): View
+    /** The older address, with the organisation in it (emails about withdrawals use it). */
+    public function show(Request $request, string $uid): View|RedirectResponse
     {
-        $organisation = $this->organisation($request, $uid);
+        return $this->openInHeader($request, $this->organisation($request, $uid), 'payment.money.index', fn (Organisation $o) => $this->page($o));
+    }
+
+    private function page(Organisation $organisation): View
+    {
         $account = PayoutAccount::for((int) $organisation->id);
 
         return view('payment::money', [
             'organisation' => $organisation,
-            'organisations' => Organisation::query()->whereIn('id', PaymentAccess::organisationIds($request->user()))->orderBy('name')->get(['uid', 'name']),
             'money' => $this->ledger->balance((int) $organisation->id),
             'holdDays' => (int) ConfProvider::from(Module::PAYMENT)->withdrawal_hold_days,
             'account' => $account,

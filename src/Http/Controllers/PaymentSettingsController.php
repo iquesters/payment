@@ -2,7 +2,6 @@
 
 namespace Iquesters\Payment\Http\Controllers;
 
-use Iquesters\Payment\Support\PaymentActivity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -10,15 +9,16 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Iquesters\Foundation\System\Traits\Loggable;
+use Iquesters\Organisation\Http\Controllers\Concerns\FollowsHeaderOrganisation;
 use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Organisation\Support\OrganisationAccess;
-use Iquesters\Organisation\Support\OrganisationContext;
-use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Payment\Gateway\OnlineGateway;
 use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Services\FeeCalculator;
 use Iquesters\Payment\Services\Receipts;
 use Iquesters\Payment\Support\PaymentAccess;
+use Iquesters\Payment\Support\PaymentActivity;
 use Iquesters\Payment\Support\PaymentForms;
 use Iquesters\Payment\Support\ProofFields;
 use Iquesters\Payment\Support\UpiLink;
@@ -26,26 +26,24 @@ use Iquesters\Payment\Support\UpiLink;
 /** Payment settings of an organisation (form schema payment-settings): online (Razorpay), UPI ID and payee name, cash, refund policy, receipts. */
 class PaymentSettingsController extends Controller
 {
-    use Loggable;
+    use FollowsHeaderOrganisation, Loggable;
 
     private const RECEIPT_FIELDS = [Receipts::META_NAME, Receipts::META_ADDRESS, Receipts::META_GSTIN, Receipts::META_GST_RATE, Receipts::META_SAC];
 
-    /** The organisation worked in, else the first one managed. */
-    public function index(Request $request): RedirectResponse
+    /** The settings of the organisation chosen in the header. */
+    public function index(Request $request): View
     {
-        $ids = PaymentAccess::organisationIds($request->user());
-        $context = app()->bound(OrganisationContext::class) ? app(OrganisationContext::class)->current($request->user()) : null;
-        $organisation = $context && in_array((int) $context->id, $ids, true)
-            ? $context
-            : Organisation::query()->whereIn('id', $ids)->orderBy('name')->first();
-        abort_unless($organisation, 404, 'Create an organisation first.');
-
-        return redirect()->route('payment.settings.edit', $organisation->uid);
+        return $this->forHeaderOrganisation($request, PaymentAccess::organisationIds($request->user()), 'Payment settings', fn (Organisation $o) => $this->page($o));
     }
 
-    public function edit(Request $request, string $uid): View
+    /** The older address, with the organisation in it. */
+    public function edit(Request $request, string $uid): View|RedirectResponse
     {
-        $organisation = $this->organisation($request, $uid);
+        return $this->openInHeader($request, $this->organisation($request, $uid), 'payment.settings.index', fn (Organisation $o) => $this->page($o));
+    }
+
+    private function page(Organisation $organisation): View
+    {
         $upi = PaymentMethod::query()->where('organisation_id', $organisation->id)->where('kind', PaymentMethod::KIND_UPI)->first();
         $cash = PaymentMethod::query()->where('organisation_id', $organisation->id)->where('kind', PaymentMethod::KIND_CASH)->first();
 
@@ -53,7 +51,6 @@ class PaymentSettingsController extends Controller
 
         return view('payment::settings', [
             'organisation' => $organisation,
-            'organisations' => Organisation::query()->whereIn('id', PaymentAccess::organisationIds($request->user()))->orderBy('name')->get(['uid', 'name']),
             'formId' => PaymentForms::SETTINGS,
             'formData' => [
                 'uid' => $organisation->uid,
