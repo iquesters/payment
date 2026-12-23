@@ -3,8 +3,10 @@
 namespace Iquesters\Payment\Tests\Feature;
 
 use Iquesters\Commerce\Models\Order;
+use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Payment\Contracts\MoneyHold;
+use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Models\LedgerEntry;
 use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Models\PayoutAccount;
@@ -126,7 +128,7 @@ class MoneyTest extends TestCase
         $this->assertEqualsWithDelta(48 * 60, now()->diffInMinutes($account->paused_until), 1);
         $message = $this->postJson($url.'/withdraw', ['amount' => 100])->assertStatus(422)->json('message');
         $this->assertStringContainsString('The bank details changed', $message);
-        $this->get($url)->assertOk()->assertSee('Paused');
+        $this->followingRedirects()->get($url)->assertOk()->assertSee('Paused');
         // The one asked for before goes where it said then; the operator is told.
         $open = Withdrawal::query()->sole();
         $this->assertSame('alpha@okaxis', ((array) $open->payout)['upi_id']);
@@ -233,7 +235,7 @@ class MoneyTest extends TestCase
         $this->assertStringNotContainsString('123456789012', $withdrawal->toJson());
 
         // The organisation sees the last digits; the one sending the money sees it all.
-        $this->actingAs($admin)->get('/payment/money/'.$this->club->uid)->assertOk()->assertSee('••••9012')->assertDontSee('123456789012');
+        $this->actingAs($admin)->followingRedirects()->get('/payment/money/'.$this->club->uid)->assertOk()->assertSee('••••9012')->assertDontSee('123456789012');
         $this->get('/payment/withdrawals/'.$withdrawal->uid.'/summary')->assertOk()->assertSee('••••9012')->assertDontSee('123456789012');
         $this->actingAs($this->makeUser('super-admin'))->get('/payment/withdrawals/'.$withdrawal->uid.'/summary')->assertOk()->assertSee('123456789012');
     }
@@ -269,14 +271,14 @@ class MoneyTest extends TestCase
         $this->getJson('/payment/withdrawals/data/'.$withdrawal->uid)->assertNotFound();
         $this->postJson('/payment/withdrawals/'.$withdrawal->uid.'/cancel')->assertNotFound();
         $this->assertSame([], $this->getJson('/payment/withdrawals/data')->assertOk()->json('response_schema.data'));
-        $this->get('/payment/money')->assertRedirect(route('payment.money.show', $other->uid));
+        $this->get('/payment/money')->assertOk()->assertSee($other->name.': you can withdraw');
     }
 
     public function test_the_money_page_and_its_lists(): void
     {
         $this->collect();
         $admin = $this->memberOf($this->club, 'admin');
-        $this->actingAs($admin)->get('/payment/money/'.$this->club->uid)->assertOk()
+        $this->actingAs($admin)->followingRedirects()->get('/payment/money/'.$this->club->uid)->assertOk()
             ->assertSee('Alpha Club')->assertSee('₹600')->assertSee('₹14.16')->assertSee('Add a bank account or UPI ID');
 
         $rows = $this->getJson('/payment/money/'.$this->club->uid.'/data')->assertOk()->json('response_schema.data');
@@ -317,7 +319,7 @@ class MoneyTest extends TestCase
 
         // Left empty: the secrets stay.
         $this->putJson('/payment/online', $this->settings())->assertOk()->assertJsonPath('message', 'Saved: Razorpay is on.');
-        $conf = \Iquesters\Foundation\Support\ConfProvider::from(\Iquesters\Payment\Enums\Module::PAYMENT);
+        $conf = ConfProvider::from(Module::PAYMENT);
         $this->assertSame(['rzp_test_NEW1', $this->keySecret, $this->hookSecret], [$conf->razorpay_key_id, $conf->razorpay_key_secret, $conf->razorpay_webhook_secret]);
 
         $this->putJson('/payment/online', $this->settings(['razorpay_key_id' => 'my-key']))->assertStatus(422)->assertJsonValidationErrors('razorpay_key_id');
@@ -339,7 +341,7 @@ class MoneyTest extends TestCase
         $org = $this->makeOrganisation('Beta Club');
         $this->actingAs($this->memberOf($org, 'admin'));
         $url = '/payment/settings/'.$org->uid;
-        $this->get($url)->assertOk();
+        $this->followingRedirects()->get($url)->assertOk();
 
         $this->putJson($url, ['online_enabled' => true, 'fee_bearer' => 'payer'])->assertOk();
         $method = PaymentMethod::onlineFor($org->id);
@@ -351,5 +353,20 @@ class MoneyTest extends TestCase
         $this->paymentConf(['razorpay_enabled' => false]);
         $this->putJson($url, ['online_enabled' => true])->assertStatus(422)->assertJsonValidationErrors('online_enabled');
         $this->assertNull(PaymentMethod::onlineFor($org->id));
+    }
+
+    public function test_the_page_follows_the_organisation_chosen_in_the_header(): void
+    {
+        [$a, $b] = [$this->makeOrganisation('First Club'), $this->makeOrganisation('Second Club')];
+        $admin = $this->memberOf($a, 'admin');
+        \Iquesters\Organisation\Support\OrganisationRoles::join($admin, $b, 'org-admin');
+        $this->actingAs($admin);
+
+        // None chosen: it asks, instead of opening the first one.
+        $this->get('/payment/money')->assertOk()->assertSee('Choose an organisation first')->assertDontSee('you can withdraw');
+        // A link with the organisation in it chooses it; the page has no list of its own.
+        $this->get('/payment/money/'.$b->uid)->assertRedirect('/payment/money');
+        $this->assertSame($b->uid, session(\Iquesters\Organisation\Support\OrganisationContext::SESSION_KEY));
+        $this->get('/payment/money')->assertOk()->assertSee('Second Club: you can withdraw')->assertDontSee('aria-label="Organisation"', false);
     }
 }

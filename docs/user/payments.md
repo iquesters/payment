@@ -8,7 +8,7 @@
 - **Take cash**: admins record cash themselves (below).
 - **Refund and cancellation policy**: shown on every pay page.
 
-Pick another organisation from the list at the top if you administer more than one.
+The page is for the organisation chosen at the top of the screen. With *All organisations*, it asks you to choose one.
 
 - **Take payments online**: shown once the site's super-admin has turned Razorpay on (below). People pay by UPI, card, net banking or wallet and are confirmed at once. You can keep UPI and cash on as well; the payer chooses.
 - **Who pays the online payment fee**: you (it is taken from the money collected) or the payer (it is added to what they pay).

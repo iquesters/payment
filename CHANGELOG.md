@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (23 Dec): the organisation chosen in the header
+- **Payment settings and Money have no list of organisations any more:** they follow the one chosen at the top of the page, and ask to choose one when none is. The older addresses (`/payment/settings/{uid}`, `/payment/money/{uid}`, used in emails) choose that organisation and open the page.
+- Needs organisation 2.8.
+
 ### Fixed (22 Dec): updating the database
 - **The conversion of payment methods and receipts can run again after it stopped halfway** (`php artisan migrate`): nothing is lost and nothing is there twice.
 

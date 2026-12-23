@@ -3,10 +3,13 @@
 namespace Iquesters\Payment\Tests\Feature;
 
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Iquesters\Commerce\Events\OrderPaid;
 use Iquesters\Commerce\Models\Order;
+use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
@@ -93,8 +96,8 @@ class PaymentTest extends TestCase
 
         // The organisation doesn't ask for the UTR; the screenshot is optional.
         $this->actingAs($admin)->putJson('/payment/settings/'.$organisation->uid, $settings + ['utr_field' => 'hidden', 'proof_field' => 'optional'])->assertOk();
-        $this->actingAs($admin)->get('/payment/settings/'.$organisation->uid)->assertOk();
-        $form = json_decode(\Illuminate\Support\Facades\DB::table('form_schemas')->where('slug', PaymentForms::proofSlug($organisation->uid))->value('schema'), true);
+        $this->actingAs($admin)->followingRedirects()->get('/payment/settings/'.$organisation->uid)->assertOk();
+        $form = json_decode(DB::table('form_schemas')->where('slug', PaymentForms::proofSlug($organisation->uid))->value('schema'), true);
         $this->assertSame(['proof', 'paid_on'], array_column($form['fields'], 'id'));
         $this->assertFalse($form['fields'][0]['required']);
 
@@ -106,7 +109,7 @@ class PaymentTest extends TestCase
 
         // UTR optional: the field is there, not required.
         $this->actingAs($admin)->putJson('/payment/settings/'.$organisation->uid, $settings + ['utr_field' => 'optional', 'proof_field' => 'required'])->assertOk();
-        $form = json_decode(\Illuminate\Support\Facades\DB::table('form_schemas')->where('slug', PaymentForms::proofSlug($organisation->uid))->value('schema'), true);
+        $form = json_decode(DB::table('form_schemas')->where('slug', PaymentForms::proofSlug($organisation->uid))->value('schema'), true);
         $this->assertSame([false, true], [$form['fields'][0]['required'], $form['fields'][1]['required']]);
     }
 
@@ -130,7 +133,7 @@ class PaymentTest extends TestCase
         $pass = $this->makeProduct($organisation, ['name' => 'Pass', 'price' => 600]);
         $child = $this->makeProduct($organisation, ['name' => 'Child', 'price' => 0]);
         // One line per person (as an event registration makes them).
-        $order = app(\Iquesters\Commerce\Services\OrderService::class)->create($organisation, ['user_id' => $buyer->id, 'name' => 'Rahul'], [
+        $order = app(OrderService::class)->create($organisation, ['user_id' => $buyer->id, 'name' => 'Rahul'], [
             ['product' => $pass, 'meta' => ['person' => 'Rahul']],
             ['product' => $pass, 'meta' => ['person' => 'Priya', 'member_details' => ['summary' => 'ISC 2005']]],
             ['product' => $child, 'meta' => ['person' => 'Tutun']],
@@ -192,7 +195,7 @@ class PaymentTest extends TestCase
         $this->assertSame([['TTV-MEET-0001', '1', 'Waiting for verification']], array_map(fn ($r) => [$r['reference'], $r['is_open'], $r['status_label']], $rows));
 
         // When it was sent: stored in UTC, shown in the viewer's device time zone (cookie iq_tz).
-        $payment->forceFill(['created_at' => \Illuminate\Support\Carbon::parse('2026-12-01 11:41:00', 'UTC')])->save();
+        $payment->forceFill(['created_at' => Carbon::parse('2026-12-01 11:41:00', 'UTC')])->save();
         $row = $this->actingAs($admin)->withCredentials()->withUnencryptedCookie('iq_tz', 'Asia/Kolkata')->getJson('/payment/payments/data')->json('response_schema.data.0');
         $this->assertSame(['1 Dec 2026, 5:11 PM', '1 Dec, 5:11 PM'], [$row['submitted_at'], $row['submitted_at_label']]);
         // …and in the viewer's format: a US-style device with a 24-hour clock.
@@ -285,8 +288,8 @@ class PaymentTest extends TestCase
         $organisation = $this->makeOrganisation();
         $admin = $this->memberOf($organisation, 'admin');
 
-        $this->actingAs($admin)->get('/payment/settings')->assertRedirect('/payment/settings/'.$organisation->uid);
-        $this->actingAs($admin)->get('/payment/settings/'.$organisation->uid)->assertOk();
+        $this->actingAs($admin)->get('/payment/settings')->assertOk()->assertSee('Payment settings of');
+        $this->actingAs($admin)->followingRedirects()->get('/payment/settings/'.$organisation->uid)->assertOk();
 
         $this->actingAs($admin)->putJson('/payment/settings/'.$organisation->uid, ['upi_enabled' => true, 'upi_id' => 'not a upi id', 'payee_name' => 'TTV'])
             ->assertStatus(422)->assertJsonValidationErrors('upi_id');
@@ -299,5 +302,20 @@ class PaymentTest extends TestCase
         $this->assertSame('No refunds after 25 Dec.', $organisation->fresh()->getMetaValue('refund_policy'));
 
         $this->actingAs($this->memberOf($this->makeOrganisation('Other'), 'admin'))->get('/payment/settings/'.$organisation->uid)->assertNotFound();
+    }
+
+    public function test_the_page_follows_the_organisation_chosen_in_the_header(): void
+    {
+        [$a, $b] = [$this->makeOrganisation('First Club'), $this->makeOrganisation('Second Club')];
+        $admin = $this->memberOf($a, 'admin');
+        \Iquesters\Organisation\Support\OrganisationRoles::join($admin, $b, 'org-admin');
+        $this->actingAs($admin);
+
+        // None chosen: it asks, instead of opening the first one.
+        $this->get('/payment/settings')->assertOk()->assertSee('Choose an organisation first')->assertDontSee('Payment settings of');
+        // A link with the organisation in it chooses it; the page has no list of its own.
+        $this->get('/payment/settings/'.$b->uid)->assertRedirect('/payment/settings');
+        $this->assertSame($b->uid, session(\Iquesters\Organisation\Support\OrganisationContext::SESSION_KEY));
+        $this->get('/payment/settings')->assertOk()->assertSee('Payment settings of Second Club')->assertDontSee('aria-label="Organisation"', false);
     }
 }
