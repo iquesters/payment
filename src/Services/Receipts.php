@@ -86,7 +86,7 @@ class Receipts
                 'paid_how' => $payment['how'],
                 'paid_reference' => $payment['reference'],
                 'payer_fee' => $payment['fee'],
-                'paid_on' => $paidAt->toDateString(),
+                'paid_on' => $payment['paid_on'] ?? $paidAt->toDateString(),
             ]);
             foreach ($order->groupedLines()->values() as $sort => $line) {
                 $receipt->lines()->create(['description' => mb_substr($line['description'], 0, 500), 'quantity' => $line['quantity'], 'total' => $line['total'], 'full' => $line['full'], 'sort' => $sort]);
@@ -136,7 +136,7 @@ class Receipts
         return ['rate' => $rate, 'taxable' => $taxable, 'cgst' => $half, 'sgst' => round($gst - $half, 2)];
     }
 
-    /** How it was paid: {how, reference, fee (added for the payer)}. */
+    /** How it was paid: {how, reference, fee (added for the payer), paid_on (the day an admin recorded it for, else null)}. */
     private function payment(Order $order): array
     {
         $payment = Payment::query()->where('order_id', $order->id)->where('status', Payment::STATUS_VERIFIED)->latest('id')->first();
@@ -146,6 +146,8 @@ class Receipts
             'how' => $payment?->kindLabel(),
             'reference' => $payment?->utr,
             'fee' => (float) ($online?->payer_fee ?? 0),
+            // Recorded by an admin (PaymentService::markPaid(): sent and checked by the same person), maybe days later.
+            'paid_on' => $payment?->verified_by && $payment->submitted_by === $payment->verified_by ? $payment->paid_on?->toDateString() : null,
         ];
     }
 }
