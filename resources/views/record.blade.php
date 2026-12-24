@@ -21,12 +21,14 @@
             </div>
 
             {{-- Form schema payment-mark-paid-{organisation uid}: the order filled in; UTR and screenshot as the organisation's Payment settings ask. --}}
+            @if ($formId)
             @include('userinterface::components.form', [
                 'id' => $formId,
                 'entity_uid' => $order->uid,
                 'form_mode' => 'edit',
                 'formData' => json_encode($formData, JSON_UNESCAPED_UNICODE),
             ])
+            @endif
         </div>
     </div>
 </div>

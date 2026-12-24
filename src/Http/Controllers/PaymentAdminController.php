@@ -188,16 +188,15 @@ class PaymentAdminController extends Controller
         $order = Order::query()->with('organisation')->where('uid', $uid)->first();
         abort_unless($order && $order->organisation && PaymentAccess::canManage($request->user(), $order), 404);
         $return = self::localPath($request->query('return'));
-        // Nothing to record: paid already, or cancelled.
-        if (! $order->canMoveTo(Order::STATUS_PAID)) {
-            abort_unless($return !== null, 404);
-
+        // Nothing to record (paid already, or cancelled): back, else the page says so without the form.
+        $open = $order->canMoveTo(Order::STATUS_PAID);
+        if (! $open && $return) {
             return redirect($return);
         }
 
         return view('payment::record', [
             'order' => $order,
-            'formId' => PaymentForms::syncMarkPaid($order->organisation),
+            'formId' => $open ? PaymentForms::syncMarkPaid($order->organisation) : null,
             'formData' => [
                 'reference' => $order->reference,
                 'kind' => PaymentMethod::KIND_UPI,
@@ -208,10 +207,10 @@ class PaymentAdminController extends Controller
         ]);
     }
 
-    /** A path on this site only (no other hosts). */
+    /** A path on this site only: no other hosts, nor characters browsers drop or read as "/" (tab, new line, "\"). */
     private static function localPath(mixed $path): ?string
     {
-        return is_string($path) && preg_match('#^/(?![/\\\\])#', $path) ? $path : null;
+        return is_string($path) && preg_match('#^/(?!/)[^\x00-\x1F\x7F\\\\]*$#D', $path) ? $path : null;
     }
 
     private function scoped(Request $request): Builder

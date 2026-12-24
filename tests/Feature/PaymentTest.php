@@ -312,7 +312,29 @@ class PaymentTest extends TestCase
             ->assertCreated()->assertJsonPath('redirect_url', '/events/manage/registrations/x');
         // Paid: nothing to record any more; never to another site.
         $this->actingAs($admin)->get($page)->assertRedirect('/events/manage/registrations/x');
-        $this->actingAs($admin)->get('/payment/orders/'.$order->uid.'/record?return='.urlencode('//evil.test'))->assertNotFound();
+        foreach (['//evil.test', "/\t/evil.test", "/\n/evil.test", '/\\evil.test', 'https://evil.test'] as $elsewhere) {
+            $this->actingAs($admin)->get('/payment/orders/'.$order->uid.'/record?return='.urlencode($elsewhere))->assertOk()->assertDontSee('evil.test')->assertViewHas('returnUrl', null);
+        }
+    }
+
+    public function test_without_a_way_back_the_record_page_says_the_order_is_paid(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $admin = $this->memberOf($organisation, 'admin');
+        $order = $this->makeOrder($organisation);
+        $page = '/payment/orders/'.$order->uid.'/record';
+
+        $next = $this->actingAs($admin)->from(url($page))
+            ->postJson('/payment/payments/mark-paid', ['reference' => $order->reference, 'kind' => PaymentMethod::KIND_CASH, 'amount' => $order->total])
+            ->assertCreated()->json('redirect_url');
+        $this->actingAs($admin)->get($next)->assertOk()->assertSee($order->fresh()->statusLabel())->assertDontSee(PaymentForms::MARK_PAID);
+    }
+
+    public function test_the_general_form_takes_today_on_any_later_day(): void
+    {
+        $date = collect(PaymentForms::markPaid()['fields'])->firstWhere('id', 'paid_on');
+        $this->assertTrue($date['disableFuture']); // worked out in the browser: the stored form has no fixed last day
+        $this->assertArrayNotHasKey('max', $date);
     }
 
     public function test_admins_only_see_their_own_organisations(): void

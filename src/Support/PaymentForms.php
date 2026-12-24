@@ -254,7 +254,7 @@ class PaymentForms
                 ]),
                 ['id' => 'proof', 'label' => 'Screenshot of the payment', 'type' => 'file', 'required' => ($fields['proof'] ?? null) === ProofFields::REQUIRED,
                     'accept' => 'image/png,image/jpeg,image/webp,application/pdf', 'helperText' => 'JPG, PNG, WEBP or PDF.'] + $upi,
-                ['id' => 'paid_on', 'label' => 'Paid on', 'type' => 'date', 'max' => now()->toDateString()],
+                ['id' => 'paid_on', 'label' => 'Paid on', 'type' => 'date', 'disableFuture' => true],
                 ['id' => 'note', 'label' => 'Note', 'type' => 'textarea', 'rows' => 2, 'maxLength' => 1000],
             ],
         ];
