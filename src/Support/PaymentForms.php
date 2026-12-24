@@ -232,7 +232,7 @@ class PaymentForms
             'defaultFieldSize' => 'auto',
             'submitButtonLabel' => 'Record payment',
             ...($fields ? [
-                'endpoint' => '/payment/payments/mark-paid',
+                'endpoint' => '/payment/orders/{uid}/record', // {uid} = the order
                 'method' => 'POST',
                 'submittingLabel' => 'Saving',
                 'allowCancel' => false,
@@ -254,7 +254,8 @@ class PaymentForms
                 ]),
                 ['id' => 'proof', 'label' => 'Screenshot of the payment', 'type' => 'file', 'required' => ($fields['proof'] ?? null) === ProofFields::REQUIRED,
                     'accept' => 'image/png,image/jpeg,image/webp,application/pdf', 'helperText' => 'JPG, PNG, WEBP or PDF.'] + $upi,
-                ['id' => 'paid_on', 'label' => 'Paid on', 'type' => 'date', 'disableFuture' => true],
+                // Not after today where the admin is: checked on save.
+                ['id' => 'paid_on', 'label' => 'Paid on', 'type' => 'date'],
                 ['id' => 'note', 'label' => 'Note', 'type' => 'textarea', 'rows' => 2, 'maxLength' => 1000],
             ],
         ];

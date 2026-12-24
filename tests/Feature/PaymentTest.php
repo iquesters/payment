@@ -298,7 +298,7 @@ class PaymentTest extends TestCase
         $page = '/payment/orders/'.$order->uid.'/record?return='.urlencode('/events/manage/registrations/x');
 
         // Not the buyer, nor another organisation's admin.
-        $this->actingAs($buyer)->get($page)->assertForbidden();
+        $this->actingAs($buyer)->get($page)->assertNotFound();
         $this->actingAs($this->memberOf($this->makeOrganisation('Other'), 'admin'))->get($page)->assertNotFound();
 
         $slug = PaymentForms::MARK_PAID.'-'.strtolower($organisation->uid);
@@ -307,8 +307,10 @@ class PaymentTest extends TestCase
         $fields = collect(json_decode(\Illuminate\Support\Facades\DB::table('form_schemas')->where('slug', $slug)->value('schema'), true)['fields'])->keyBy('id');
         $this->assertSame([true, false, true], [$fields['reference']['readonly'], $fields['utr']['required'], $fields['proof']['required']]);
 
-        $data = ['reference' => $order->reference, 'kind' => PaymentMethod::KIND_CASH, 'amount' => $order->total];
-        $this->actingAs($admin)->from(url($page))->postJson('/payment/payments/mark-paid', $data)
+        $data = ['kind' => PaymentMethod::KIND_CASH, 'amount' => $order->total];
+        $save = '/payment/orders/'.$order->uid.'/record';
+        $this->actingAs($buyer)->postJson($save, $data)->assertNotFound();
+        $this->actingAs($admin)->from(url($page))->postJson($save, $data)
             ->assertCreated()->assertJsonPath('redirect_url', '/events/manage/registrations/x');
         // Paid: nothing to record any more; never to another site.
         $this->actingAs($admin)->get($page)->assertRedirect('/events/manage/registrations/x');
@@ -325,16 +327,63 @@ class PaymentTest extends TestCase
         $page = '/payment/orders/'.$order->uid.'/record';
 
         $next = $this->actingAs($admin)->from(url($page))
-            ->postJson('/payment/payments/mark-paid', ['reference' => $order->reference, 'kind' => PaymentMethod::KIND_CASH, 'amount' => $order->total])
+            ->postJson($page, ['kind' => PaymentMethod::KIND_CASH, 'amount' => $order->total])
             ->assertCreated()->json('redirect_url');
         $this->actingAs($admin)->get($next)->assertOk()->assertSee($order->fresh()->statusLabel())->assertDontSee(PaymentForms::MARK_PAID);
     }
 
-    public function test_the_general_form_takes_today_on_any_later_day(): void
+    public function test_the_same_reference_in_two_organisations_never_pays_the_wrong_order(): void
     {
-        $date = collect(PaymentForms::markPaid()['fields'])->firstWhere('id', 'paid_on');
-        $this->assertTrue($date['disableFuture']); // worked out in the browser: the stored form has no fixed last day
-        $this->assertArrayNotHasKey('max', $date);
+        $first = $this->makeOrganisation('First');
+        $second = $this->makeOrganisation('Second');
+        $super = $this->makeUser('super-admin');
+        [$a, $b] = [$this->makeOrder($first), $this->makeOrder($second)];
+        $this->assertSame($a->reference, $b->reference);
+        $data = ['kind' => PaymentMethod::KIND_CASH, 'amount' => $b->total];
+
+        // By reference with every organisation: refused, nothing paid.
+        $this->actingAs($super)->postJson('/payment/payments/mark-paid', ['reference' => $b->reference] + $data)->assertStatus(422)->assertJsonValidationErrors('reference');
+        $this->assertSame(0, Payment::query()->count());
+
+        // The order's own form: that order, even if a reference is sent along.
+        $this->actingAs($super)->postJson('/payment/orders/'.$b->uid.'/record', ['reference' => $a->reference] + $data)->assertCreated();
+        $this->assertSame([Order::STATUS_AWAITING_PAYMENT, Order::STATUS_PAID], [$a->fresh()->status, $b->fresh()->status]);
+        $this->assertSame((int) $second->id, (int) Payment::query()->sole()->organisation_id);
+    }
+
+    public function test_who_may_manage_one_order_can_record_its_payment(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $helper = $this->memberOf($organisation);
+        $order = $this->makeOrder($organisation);
+        \Iquesters\Payment\Support\PaymentAccess::allow(fn ($user, Order $o): bool => $user->id === $helper->id && $o->is($order));
+        try {
+            $this->actingAs($helper)->get('/payment/orders/'.$order->uid.'/record')->assertOk();
+            // Cash: a UTR sent along is left out.
+            $this->actingAs($helper)->postJson('/payment/orders/'.$order->uid.'/record', ['kind' => 'cash', 'amount' => $order->total, 'utr' => '412345678901'])->assertCreated();
+        } finally {
+            \Iquesters\Payment\Support\PaymentAccess::forget();
+        }
+        $this->assertSame([Order::STATUS_PAID, null], [$order->fresh()->status, Payment::query()->sole()->utr]);
+    }
+
+    public function test_today_is_the_admin_s_own_day(): void
+    {
+        // 25 December, 1 AM in India; still the 24th in UTC.
+        $this->travelTo(Carbon::parse('2026-12-24 19:30:00', 'UTC'));
+        $organisation = $this->makeOrganisation();
+        $admin = $this->memberOf($organisation, 'admin');
+        $order = $this->makeOrder($organisation);
+        $page = '/payment/orders/'.$order->uid.'/record';
+        $as = fn () => $this->actingAs($admin)->withCredentials()->withUnencryptedCookie('iq_tz', 'Asia/Kolkata');
+
+        $this->assertSame('2026-12-25', $as()->get($page)->assertOk()->viewData('formData')['paid_on']);
+        $data = ['kind' => 'cash', 'amount' => $order->total];
+        $as()->postJson($page, $data + ['paid_on' => '2026-12-26'])->assertStatus(422)->assertJsonValidationErrors('paid_on');
+        $as()->postJson($page, $data + ['paid_on' => '2026-12-25'])->assertCreated();
+        $this->assertSame('2026-12-25', Payment::query()->sole()->paid_on->toDateString());
+        // The stored form has no last day of its own (it would stay at the day it was seeded).
+        $this->assertArrayNotHasKey('max', collect(PaymentForms::markPaid()['fields'])->firstWhere('id', 'paid_on'));
     }
 
     public function test_admins_only_see_their_own_organisations(): void
