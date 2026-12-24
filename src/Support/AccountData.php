@@ -42,11 +42,17 @@ final class AccountData
         });
     }
 
-    /** The screenshots they sent, or that were sent for their orders. */
+    /**
+     * The screenshots they sent, or that were sent for their orders. Not the ones they recorded
+     * as an admin for someone else (PaymentService::markPaid(): sent and checked by the same
+     * person): those are the buyer's, and go with the buyer's account.
+     */
     public static function erase(int $userId): void
     {
         $payments = Payment::query()->whereNotNull('proof_path')
-            ->where(fn ($q) => $q->where('submitted_by', $userId)
+            ->where(fn ($q) => $q
+                ->where(fn ($sent) => $sent->where('submitted_by', $userId)
+                    ->where(fn ($by) => $by->whereNull('verified_by')->orWhere('verified_by', '!=', $userId)))
                 ->orWhereHas('order', fn ($order) => $order->where('user_id', $userId)));
         $files = (clone $payments)->pluck('proof_path', 'id')->all();
         if ($files === []) {

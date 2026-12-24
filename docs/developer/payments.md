@@ -73,7 +73,7 @@ Saving different payout details (`PayoutAccount::matches()` compares them) sets 
 
 ## Service
 
-`PaymentService`: `submitProof(Order, ?userId, utr, ?UploadedFile, ?paidOn)`, `verify(Payment, adminId, ?note)`, `reject(Payment, reason, adminId)`, `markPaid(Order, kind, amount, adminId, ?utr, ?note)`. Each throws `DomainException` with a message for the user when the order or payment can't move.
+`PaymentService`: `submitProof(Order, ?userId, utr, ?UploadedFile, ?paidOn)`, `verify(Payment, adminId, ?note)`, `reject(Payment, reason, adminId)`, `markPaid(Order, kind, amount, adminId, ?utr, ?note, ?UploadedFile, ?paidOn)`. Each throws `DomainException` with a message for the user when the order or payment can't move.
 
 ## Settings (`PaymentConf`, DB conf)
 

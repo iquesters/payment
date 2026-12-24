@@ -168,7 +168,7 @@ class OnlinePayments
         $recorded = DB::transaction(fn () => $this->record($gatewayOrder, $payment));
         if ($recorded) {
             static::logInfo('Order paid online', ['gateway_order' => $gatewayOrder->uid, 'payment' => $recorded->uid]);
-            PaymentActivity::payment('paid_online', $recorded, $gatewayOrder->created_by ? (int) $gatewayOrder->created_by : null);
+            PaymentActivity::payment('paid_online', $recorded, $gatewayOrder->created_by === null ? null : (int) $gatewayOrder->created_by);
             PaymentNotifications::send('payment.verified', $recorded);
         }
 
@@ -289,7 +289,7 @@ class OnlinePayments
             'utr' => $payment->id,
             'paid_on' => now()->toDateString(),
             'status' => Payment::STATUS_VERIFIED,
-            'submitted_by' => $row->created_by ?: null,
+            'submitted_by' => $row->created_by, // 0: the system
             'verified_at' => now(),
         ]);
         // Proof of a UPI payment sent earlier for the same order is superseded.

@@ -52,6 +52,16 @@ class ReceiptTest extends TestCase
         $this->assertSame('9900', Receipts::financialYear(Carbon::parse('2099-12-01')));
     }
 
+    public function test_it_says_the_day_it_was_paid_not_the_day_it_was_recorded(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+        $order = $this->makeOrder($this->makeOrganisation('Alpha Club'), $buyer = $this->makeUser());
+        app(\Iquesters\Payment\Services\PaymentService::class)->markPaid($order, 'cash', 600, $this->makeUser()->id, paidOn: '2026-12-20');
+
+        $this->assertSame('2026-12-20', Carbon::parse(app(Receipts::class)->for($order->fresh())->paid_on)->toDateString());
+        $this->actingAs($buyer)->get('/payment/receipts/'.$order->uid)->assertOk()->assertSee('20 December 2026')->assertDontSee('24 December 2026');
+    }
+
     public function test_who_may_open_it(): void
     {
         $club = $this->makeOrganisation('Alpha Club');

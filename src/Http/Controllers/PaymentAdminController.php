@@ -4,18 +4,24 @@ namespace Iquesters\Payment\Http\Controllers;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Iquesters\Commerce\Models\Order;
+use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\Support\LocalTime;
 use Iquesters\Foundation\System\Http\ApiResponse;
 use Iquesters\Organisation\Support\OrganisationContext;
+use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Services\PaymentService;
 use Iquesters\Payment\Support\PaymentAccess;
+use Iquesters\Payment\Support\PaymentForms;
+use Iquesters\Payment\Support\ProofFields;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -129,27 +135,71 @@ class PaymentAdminController extends Controller
         return response()->json(['success' => true, 'message' => $data['decision'] === 'verify' ? 'Payment verified; the order is paid.' : 'Payment rejected; the payer can send it again.']);
     }
 
-    /** The "Record a payment" form (payment-mark-paid) posts here. */
+    /** The "Record a payment" form (payment-mark-paid) posts here: the order by its reference. */
     public function markPaid(Request $request): JsonResponse
     {
-        $data = $request->validate([
-            'reference' => ['required', 'string', 'max:48'],
+        $data = $request->validate(['reference' => ['required', 'string', 'max:48']] + $this->markPaidRules());
+        // References are counted per organisation, so two can have the same one: the organisation chosen at the top decides.
+        $orders = Order::query()->with('organisation')->whereIn('organisation_id', $this->organisationIds($request))
+            ->where('reference', strtoupper(trim($data['reference'])))->limit(2)->get();
+        if ($orders->count() > 1) {
+            $message = 'More than one organisation has this reference: choose the organisation at the top first.';
+
+            return response()->json(['success' => false, 'message' => $message, 'errors' => ['reference' => [$message]]], 422);
+        }
+        $order = $orders->first();
+        if (! $order || ! PaymentAccess::canManage($request->user(), $order)) {
+            return response()->json(['success' => false, 'message' => 'No order with that reference.', 'errors' => ['reference' => ['No order with that reference in your organisations.']]], 422);
+        }
+
+        return $this->savePaid($request, $order, $data);
+    }
+
+    /** One order's own form (recordFor()) posts here ({uid} = the order): that order, whatever its reference. */
+    public function recordPaid(Request $request, string $uid): JsonResponse
+    {
+        $order = $this->manageable($request, $uid);
+        $data = $request->validate($this->markPaidRules());
+        $answer = $this->savePaid($request, $order, $data);
+        if (! $answer->isSuccessful()) {
+            return $answer;
+        }
+        // Back to where the page was opened.
+        parse_str((string) parse_url(url()->previous(), PHP_URL_QUERY), $query);
+        $message = $answer->getData(true)['message'];
+        session()->flash('success', $message);
+
+        return response()->json(['success' => true, 'message' => $message, 'redirect_url' => self::localPath($query['return'] ?? null) ?? route('payment.orders.record', $order->uid)], 201);
+    }
+
+    private function markPaidRules(): array
+    {
+        return [
             'kind' => ['required', Rule::in(PaymentMethod::KINDS)],
             'amount' => ['required', 'numeric', 'min:0'],
             'utr' => ['nullable', 'string', 'max:32'],
+            'paid_on' => ['nullable', 'date', 'before_or_equal:'.self::today()],
             'note' => ['nullable', 'string', 'max:1000'],
-        ]);
-        $order = Order::query()->with('organisation')->whereIn('organisation_id', PaymentAccess::organisationIds($request->user()))
-            ->where('reference', strtoupper(trim($data['reference'])))->first();
-        if (! $order || ! PaymentAccess::canManage($request->user(), $order)) {
-            return response()->json(['success' => false, 'message' => 'No order with that reference.', 'errors' => ['reference' => ['No order with that reference in your organisations.']]], 422);
+        ];
+    }
+
+    private function savePaid(Request $request, Order $order, array $data): JsonResponse
+    {
+        // By UPI: the UTR and the screenshot as the organisation asks payers for them (Payment settings).
+        $upi = $data['kind'] === PaymentMethod::KIND_UPI;
+        if ($upi) {
+            $fields = ProofFields::for((int) $order->organisation_id);
+            $request->validate([
+                'utr' => [$fields['utr'] === ProofFields::REQUIRED ? 'required' : 'nullable', 'string', 'max:32', 'regex:/^[A-Za-z0-9 -]{6,32}$/'],
+                'proof' => [$fields['proof'] === ProofFields::REQUIRED ? 'required' : 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:'.(int) ConfProvider::from(Module::PAYMENT)->proof_max_kb],
+            ], ['utr.regex' => 'Enter the transaction ID as shown in the UPI app (letters and numbers).']);
         }
         if (round((float) $data['amount'], 2) < round((float) $order->total, 2) && empty($data['note'])) {
             return response()->json(['success' => false, 'message' => 'Less than the order total.', 'errors' => ['note' => ['The amount is less than the total ('.$order->total.'): add a note why.']]], 422);
         }
 
         try {
-            $this->payments->markPaid($order, $data['kind'], (float) $data['amount'], (int) $request->user()->id, $data['utr'] ?? null, $data['note'] ?? null);
+            $this->payments->markPaid($order, $data['kind'], (float) $data['amount'], (int) $request->user()->id, $upi ? ($data['utr'] ?? null) : null, $data['note'] ?? null, $upi ? $request->file('proof') : null, $data['paid_on'] ?? self::today());
         } catch (\DomainException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage(), 'errors' => ['reference' => [$e->getMessage()]]], 422);
         }
@@ -157,7 +207,57 @@ class PaymentAdminController extends Controller
         return response()->json(['success' => true, 'message' => "Payment recorded; {$order->reference} is paid."], 201);
     }
 
+    /** Today where the admin is (after midnight in India it is still yesterday in UTC). */
+    private static function today(): string
+    {
+        return LocalTime::at(now())->toDateString();
+    }
+
+    private function manageable(Request $request, string $uid): Order
+    {
+        $order = Order::query()->with('organisation')->where('uid', $uid)->first();
+        abort_unless($order && $order->organisation && PaymentAccess::canManage($request->user(), $order), 404);
+
+        return $order;
+    }
+
+    /** "Record a payment" for one order, filled in: the payer paid the organisers directly and sent no details. */
+    public function recordFor(Request $request, string $uid): View|RedirectResponse
+    {
+        $order = $this->manageable($request, $uid);
+        $return = self::localPath($request->query('return'));
+        // Nothing to record (paid already, or cancelled): back, else the page says so without the form.
+        $open = $order->canMoveTo(Order::STATUS_PAID);
+        if (! $open && $return) {
+            return redirect($return);
+        }
+
+        return view('payment::record', [
+            'order' => $order,
+            'formId' => $open ? PaymentForms::syncMarkPaid($order->organisation) : null,
+            'formData' => [
+                'reference' => $order->reference,
+                'kind' => PaymentMethod::KIND_UPI,
+                'amount' => (string) round((float) $order->total, 2),
+                'paid_on' => self::today(),
+            ],
+            'returnUrl' => $return,
+        ]);
+    }
+
+    /** A path on this site only: no other hosts, nor characters browsers drop or read as "/" (tab, new line, "\"). */
+    private static function localPath(mixed $path): ?string
+    {
+        return is_string($path) && preg_match('#^/(?!/)[^\x00-\x1F\x7F\\\\]*$#D', $path) ? $path : null;
+    }
+
     private function scoped(Request $request): Builder
+    {
+        return Payment::query()->whereIn('organisation_id', $this->organisationIds($request));
+    }
+
+    /** @return int[] the organisations whose payments they manage; only the one chosen at the top, when one is */
+    private function organisationIds(Request $request): array
     {
         $allowed = PaymentAccess::organisationIds($request->user());
         $context = app()->bound(OrganisationContext::class) ? app(OrganisationContext::class)->id($request->user()) : null;
@@ -165,7 +265,7 @@ class PaymentAdminController extends Controller
             $allowed = [$context];
         }
 
-        return Payment::query()->whereIn('organisation_id', $allowed);
+        return $allowed;
     }
 
     private function find(Request $request, string $uid): Payment

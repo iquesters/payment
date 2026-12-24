@@ -60,6 +60,31 @@ class AccountDataTest extends TestCase
         Storage::disk('local')->assertExists('payment/proofs/b/two.png');
     }
 
+    public function test_a_screenshot_an_admin_recorded_goes_with_the_buyer_not_the_admin(): void
+    {
+        Storage::fake('local');
+        $organisation = $this->makeOrganisation();
+        $admin = $this->memberOf($organisation, 'admin');
+        $buyer = $this->makeUser();
+        $order = $this->makeOrder($organisation, $buyer);
+        // Through the order's own form, as the admin does it.
+        $this->actingAs($admin)->post('/payment/orders/'.$order->uid.'/record', [
+            'kind' => 'upi_manual', 'amount' => $order->total, 'utr' => '412345678901',
+            'proof' => \Illuminate\Http\UploadedFile::fake()->create('upi.pdf', 10, 'application/pdf'),
+        ], ['Accept' => 'application/json'])->assertCreated();
+        $payment = Payment::query()->sole();
+        $path = $payment->proof_path;
+        $this->assertNotNull($path);
+
+        AccountLifecycle::erase($admin->id);
+        $this->assertSame($path, $payment->fresh()->proof_path);
+        Storage::disk('local')->assertExists($path);
+
+        AccountLifecycle::erase($buyer->id);
+        $this->assertNull($payment->fresh()->proof_path);
+        Storage::disk('local')->assertMissing($path);
+    }
+
     public function test_a_deletion_that_is_undone_keeps_the_screenshot(): void
     {
         Storage::fake('local');

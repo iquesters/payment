@@ -258,6 +258,134 @@ class PaymentTest extends TestCase
         $this->assertSame([PaymentMethod::KIND_CASH, Payment::STATUS_VERIFIED], [Payment::query()->sole()->kind, Payment::query()->sole()->status]);
     }
 
+    public function test_an_admin_records_a_upi_payment_as_the_organisation_asks_for_it(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $upi = $this->upi($organisation);
+        $upi->update(['utr_field' => 'required', 'proof_field' => 'required']);
+        $admin = $this->memberOf($organisation, 'admin');
+        $order = $this->makeOrder($organisation);
+        $data = ['reference' => $order->reference, 'kind' => PaymentMethod::KIND_UPI, 'amount' => $order->total];
+        $json = ['Accept' => 'application/json'];
+
+        // Required for payers: required here too. A date to come is refused.
+        $this->actingAs($admin)->postJson('/payment/payments/mark-paid', $data)->assertStatus(422)->assertJsonValidationErrors(['utr', 'proof']);
+        $this->actingAs($admin)->postJson('/payment/payments/mark-paid', $data + ['paid_on' => now()->addDays(2)->toDateString()])->assertStatus(422)->assertJsonValidationErrors('paid_on');
+        $this->assertSame(0, Payment::query()->count());
+
+        $day = now()->subDays(2)->toDateString();
+        $this->actingAs($admin)->post('/payment/payments/mark-paid', $data + ['utr' => '4123 4567 8901', 'paid_on' => $day, 'proof' => UploadedFile::fake()->image('paid.png')], $json)->assertCreated();
+        $payment = Payment::query()->sole();
+        $this->assertSame([Payment::STATUS_VERIFIED, '412345678901', 'paid.png', $day], [$payment->status, $payment->utr, $payment->proof_name, $payment->paid_on->toDateString()]);
+        Storage::disk('local')->assertExists($payment->proof_path);
+        $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
+        $this->actingAs($admin)->get('/payment/payments/'.$payment->uid.'/proof')->assertOk();
+
+        // Both optional: saved without them.
+        $upi->update(['utr_field' => 'optional', 'proof_field' => 'optional']);
+        $second = $this->makeOrder($organisation);
+        $this->actingAs($admin)->postJson('/payment/payments/mark-paid', ['reference' => $second->reference] + $data)->assertCreated();
+        $this->assertSame(Order::STATUS_PAID, $second->fresh()->status);
+    }
+
+    public function test_the_record_page_has_the_order_filled_in_and_goes_back(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $this->upi($organisation)->update(['utr_field' => 'optional', 'proof_field' => 'required']);
+        $admin = $this->memberOf($organisation, 'admin');
+        $buyer = $this->memberOf($organisation);
+        $order = $this->makeOrder($organisation, $buyer);
+        $page = '/payment/orders/'.$order->uid.'/record?return='.urlencode('/events/manage/registrations/x');
+
+        // Not the buyer, nor another organisation's admin.
+        $this->actingAs($buyer)->get($page)->assertNotFound();
+        $this->actingAs($this->memberOf($this->makeOrganisation('Other'), 'admin'))->get($page)->assertNotFound();
+
+        $slug = PaymentForms::MARK_PAID.'-'.strtolower($organisation->uid);
+        $view = $this->actingAs($admin)->get($page)->assertOk()->assertSee($slug)->assertSee($order->reference);
+        $this->assertSame([$order->reference, PaymentMethod::KIND_UPI], [$view->viewData('formData')['reference'], $view->viewData('formData')['kind']]);
+        $fields = collect(json_decode(\Illuminate\Support\Facades\DB::table('form_schemas')->where('slug', $slug)->value('schema'), true)['fields'])->keyBy('id');
+        $this->assertSame([true, false, true], [$fields['reference']['readonly'], $fields['utr']['required'], $fields['proof']['required']]);
+
+        $data = ['kind' => PaymentMethod::KIND_CASH, 'amount' => $order->total];
+        $save = '/payment/orders/'.$order->uid.'/record';
+        $this->actingAs($buyer)->postJson($save, $data)->assertNotFound();
+        $this->actingAs($admin)->from(url($page))->postJson($save, $data)
+            ->assertCreated()->assertJsonPath('redirect_url', '/events/manage/registrations/x');
+        // Paid: nothing to record any more; never to another site.
+        $this->actingAs($admin)->get($page)->assertRedirect('/events/manage/registrations/x');
+        foreach (['//evil.test', "/\t/evil.test", "/\n/evil.test", '/\\evil.test', 'https://evil.test'] as $elsewhere) {
+            $this->actingAs($admin)->get('/payment/orders/'.$order->uid.'/record?return='.urlencode($elsewhere))->assertOk()->assertDontSee('evil.test')->assertViewHas('returnUrl', null);
+        }
+    }
+
+    public function test_without_a_way_back_the_record_page_says_the_order_is_paid(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $admin = $this->memberOf($organisation, 'admin');
+        $order = $this->makeOrder($organisation);
+        $page = '/payment/orders/'.$order->uid.'/record';
+
+        $next = $this->actingAs($admin)->from(url($page))
+            ->postJson($page, ['kind' => PaymentMethod::KIND_CASH, 'amount' => $order->total])
+            ->assertCreated()->json('redirect_url');
+        $this->actingAs($admin)->get($next)->assertOk()->assertSee($order->fresh()->statusLabel())->assertDontSee(PaymentForms::MARK_PAID);
+    }
+
+    public function test_the_same_reference_in_two_organisations_never_pays_the_wrong_order(): void
+    {
+        $first = $this->makeOrganisation('First');
+        $second = $this->makeOrganisation('Second');
+        $super = $this->makeUser('super-admin');
+        [$a, $b] = [$this->makeOrder($first), $this->makeOrder($second)];
+        $this->assertSame($a->reference, $b->reference);
+        $data = ['kind' => PaymentMethod::KIND_CASH, 'amount' => $b->total];
+
+        // By reference with every organisation: refused, nothing paid.
+        $this->actingAs($super)->postJson('/payment/payments/mark-paid', ['reference' => $b->reference] + $data)->assertStatus(422)->assertJsonValidationErrors('reference');
+        $this->assertSame(0, Payment::query()->count());
+
+        // The order's own form: that order, even if a reference is sent along.
+        $this->actingAs($super)->postJson('/payment/orders/'.$b->uid.'/record', ['reference' => $a->reference] + $data)->assertCreated();
+        $this->assertSame([Order::STATUS_AWAITING_PAYMENT, Order::STATUS_PAID], [$a->fresh()->status, $b->fresh()->status]);
+        $this->assertSame((int) $second->id, (int) Payment::query()->sole()->organisation_id);
+    }
+
+    public function test_who_may_manage_one_order_can_record_its_payment(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $helper = $this->memberOf($organisation);
+        $order = $this->makeOrder($organisation);
+        \Iquesters\Payment\Support\PaymentAccess::allow(fn ($user, Order $o): bool => $user->id === $helper->id && $o->is($order));
+        try {
+            $this->actingAs($helper)->get('/payment/orders/'.$order->uid.'/record')->assertOk();
+            // Cash: a UTR sent along is left out.
+            $this->actingAs($helper)->postJson('/payment/orders/'.$order->uid.'/record', ['kind' => 'cash', 'amount' => $order->total, 'utr' => '412345678901'])->assertCreated();
+        } finally {
+            \Iquesters\Payment\Support\PaymentAccess::forget();
+        }
+        $this->assertSame([Order::STATUS_PAID, null], [$order->fresh()->status, Payment::query()->sole()->utr]);
+    }
+
+    public function test_today_is_the_admin_s_own_day(): void
+    {
+        // 25 December, 1 AM in India; still the 24th in UTC.
+        $this->travelTo(Carbon::parse('2026-12-24 19:30:00', 'UTC'));
+        $organisation = $this->makeOrganisation();
+        $admin = $this->memberOf($organisation, 'admin');
+        $order = $this->makeOrder($organisation);
+        $page = '/payment/orders/'.$order->uid.'/record';
+        $as = fn () => $this->actingAs($admin)->withCredentials()->withUnencryptedCookie('iq_tz', 'Asia/Kolkata');
+
+        $this->assertSame('2026-12-25', $as()->get($page)->assertOk()->viewData('formData')['paid_on']);
+        $data = ['kind' => 'cash', 'amount' => $order->total];
+        $as()->postJson($page, $data + ['paid_on' => '2026-12-26'])->assertStatus(422)->assertJsonValidationErrors('paid_on');
+        $as()->postJson($page, $data + ['paid_on' => '2026-12-25'])->assertCreated();
+        $this->assertSame('2026-12-25', Payment::query()->sole()->paid_on->toDateString());
+        // The stored form has no last day of its own (it would stay at the day it was seeded).
+        $this->assertArrayNotHasKey('max', collect(PaymentForms::markPaid()['fields'])->firstWhere('id', 'paid_on'));
+    }
+
     public function test_admins_only_see_their_own_organisations(): void
     {
         $ttv = $this->makeOrganisation();

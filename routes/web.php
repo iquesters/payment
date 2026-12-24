@@ -54,6 +54,10 @@ Route::middleware(['web', 'auth'])->group(function () use ($ulid) {
     Route::get('payment/payments/{uid}/proof', [PaymentAdminController::class, 'proof'])->where('uid', $ulid)->name('payment.payments.proof');
 
     // Super-admins and org-admins; the controllers limit them to their organisations.
+    // "Record a payment" for one order, filled in ({uid} = the order; e.g. from an event registration): for who manages that order.
+    Route::get('payment/orders/{uid}/record', [PaymentAdminController::class, 'recordFor'])->where('uid', $ulid)->name('payment.orders.record');
+    Route::post('payment/orders/{uid}/record', [PaymentAdminController::class, 'recordPaid'])->where('uid', $ulid)->name('payment.orders.record.store');
+
     Route::middleware('ensure.payment.manager')->prefix('payment')->name('payment.')->group(function () use ($ulid) {
         // The generic table payment-table: rows, records, the summary section.
         Route::get('payments/data', [PaymentAdminController::class, 'data'])->name('payments.data');

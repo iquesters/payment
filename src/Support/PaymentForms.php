@@ -210,21 +210,52 @@ class PaymentForms
         ];
     }
 
-    /** Admins: cash or UPI at the desk, for an order by its reference. */
-    public static function markPaid(): array
+    /** Make (or bring up to date) an organisation's form to record a payment for one order (the order is filled in). */
+    public static function syncMarkPaid(Organisation $organisation): string
     {
+        $slug = self::MARK_PAID.'-'.strtolower($organisation->uid);
+        self::upsert($slug, 'Record a payment: '.$organisation->name, self::markPaid(ProofFields::for((int) $organisation->id)));
+
+        return $slug;
+    }
+
+    /**
+     * Admins: cash or UPI at the desk, for an order by its reference. With $fields (what the
+     * organisation asks for: ProofFields) the order is known, so its reference can't be changed;
+     * without, the server checks what is required once it knows the order.
+     */
+    public static function markPaid(?array $fields = null): array
+    {
+        $upi = ['showWhen' => ['field' => 'kind', 'equals' => PaymentMethod::KIND_UPI]];
+
         return [
             'defaultFieldSize' => 'auto',
             'submitButtonLabel' => 'Record payment',
-            'modes' => ['create' => ['endpoint' => '/payment/payments/mark-paid', 'method' => 'POST']],
+            ...($fields ? [
+                'endpoint' => '/payment/orders/{uid}/record', // {uid} = the order
+                'method' => 'POST',
+                'submittingLabel' => 'Saving',
+                'allowCancel' => false,
+                // The page it goes back to shows the message (flash).
+                'disableSnackbar' => true,
+            ] : []),
+            'modes' => ['create' => ['endpoint' => '/payment/payments/mark-paid', 'method' => 'POST']]
+                + ($fields ? ['edit' => ['allowCancel' => false, 'allowDelete' => false]] : []),
             'fields' => [
-                ['id' => 'reference', 'label' => 'Order reference', 'type' => 'text', 'required' => true, 'maxLength' => 48, 'placeholder' => 'e.g. TTV-MEET-0042'],
+                ['id' => 'reference', 'label' => 'Order reference', 'type' => 'text', 'required' => true, 'maxLength' => 48, 'placeholder' => 'e.g. TTV-MEET-0042', 'readonly' => $fields !== null],
                 ['id' => 'kind', 'label' => 'Paid by', 'type' => 'select', 'required' => true, 'options' => [
                     ['value' => PaymentMethod::KIND_CASH, 'label' => 'Cash'],
-                    ['value' => PaymentMethod::KIND_UPI, 'label' => 'UPI (at the desk)'],
+                    ['value' => PaymentMethod::KIND_UPI, 'label' => 'UPI (payment proof)'],
                 ]],
                 ['id' => 'amount', 'label' => 'Amount received', 'type' => 'number', 'required' => true, 'min' => 0, 'step' => '0.01'],
-                ['id' => 'utr', 'label' => 'UTR (for UPI)', 'type' => 'text', 'maxLength' => 32],
+                // As in the payer's own form: required, optional or (UTR) not asked.
+                ...(($fields['utr'] ?? null) === ProofFields::HIDDEN ? [] : [
+                    ['id' => 'utr', 'label' => 'UTR (for UPI)', 'type' => 'text', 'maxLength' => 32, 'required' => ($fields['utr'] ?? null) === ProofFields::REQUIRED] + $upi,
+                ]),
+                ['id' => 'proof', 'label' => 'Screenshot of the payment', 'type' => 'file', 'required' => ($fields['proof'] ?? null) === ProofFields::REQUIRED,
+                    'accept' => 'image/png,image/jpeg,image/webp,application/pdf', 'helperText' => 'JPG, PNG, WEBP or PDF.'] + $upi,
+                // Not after today where the admin is: checked on save.
+                ['id' => 'paid_on', 'label' => 'Paid on', 'type' => 'date'],
                 ['id' => 'note', 'label' => 'Note', 'type' => 'textarea', 'rows' => 2, 'maxLength' => 1000],
             ],
         ];
