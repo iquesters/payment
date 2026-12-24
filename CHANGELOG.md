@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (24 Dec): record a payment someone made directly to the organisers
+- **Record a payment for one order, filled in** (`/payment/orders/{uid}/record`, opened from an event registration): the order can't be changed, the admin adds what they were sent. The order is paid at once.
+- **Record a payment takes the screenshot and the day it was paid.** For UPI, the UTR and the screenshot are required, optional or not asked as in the organisation's Payment settings, the same as for payers. Run the module's seeder after the update.
+
 ### Changed (24 Dec): the organisation is chosen only at the top
 - **The Payments and Online money reports have no Organisation filter any more**: with one organisation chosen at the top it shows that one, with *All organisations* every one, and the Organisation column says which.
 

@@ -4,18 +4,23 @@ namespace Iquesters\Payment\Http\Controllers;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Iquesters\Commerce\Models\Order;
+use Iquesters\Foundation\Support\ConfProvider;
 use Iquesters\Foundation\System\Http\ApiResponse;
 use Iquesters\Organisation\Support\OrganisationContext;
+use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Services\PaymentService;
 use Iquesters\Payment\Support\PaymentAccess;
+use Iquesters\Payment\Support\PaymentForms;
+use Iquesters\Payment\Support\ProofFields;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -137,6 +142,7 @@ class PaymentAdminController extends Controller
             'kind' => ['required', Rule::in(PaymentMethod::KINDS)],
             'amount' => ['required', 'numeric', 'min:0'],
             'utr' => ['nullable', 'string', 'max:32'],
+            'paid_on' => ['nullable', 'date', 'before_or_equal:today'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
         $order = Order::query()->with('organisation')->whereIn('organisation_id', PaymentAccess::organisationIds($request->user()))
@@ -144,17 +150,68 @@ class PaymentAdminController extends Controller
         if (! $order || ! PaymentAccess::canManage($request->user(), $order)) {
             return response()->json(['success' => false, 'message' => 'No order with that reference.', 'errors' => ['reference' => ['No order with that reference in your organisations.']]], 422);
         }
+        // By UPI: the UTR and the screenshot as the organisation asks payers for them (Payment settings).
+        $upi = $data['kind'] === PaymentMethod::KIND_UPI;
+        if ($upi) {
+            $fields = ProofFields::for((int) $order->organisation_id);
+            $request->validate([
+                'utr' => [$fields['utr'] === ProofFields::REQUIRED ? 'required' : 'nullable', 'string', 'max:32', 'regex:/^[A-Za-z0-9 -]{6,32}$/'],
+                'proof' => [$fields['proof'] === ProofFields::REQUIRED ? 'required' : 'nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:'.(int) ConfProvider::from(Module::PAYMENT)->proof_max_kb],
+            ], ['utr.regex' => 'Enter the transaction ID as shown in the UPI app (letters and numbers).']);
+        }
         if (round((float) $data['amount'], 2) < round((float) $order->total, 2) && empty($data['note'])) {
             return response()->json(['success' => false, 'message' => 'Less than the order total.', 'errors' => ['note' => ['The amount is less than the total ('.$order->total.'): add a note why.']]], 422);
         }
 
         try {
-            $this->payments->markPaid($order, $data['kind'], (float) $data['amount'], (int) $request->user()->id, $data['utr'] ?? null, $data['note'] ?? null);
+            $this->payments->markPaid($order, $data['kind'], (float) $data['amount'], (int) $request->user()->id, $upi ? ($data['utr'] ?? null) : null, $data['note'] ?? null, $upi ? $request->file('proof') : null, $data['paid_on'] ?? null);
         } catch (\DomainException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage(), 'errors' => ['reference' => [$e->getMessage()]]], 422);
         }
 
-        return response()->json(['success' => true, 'message' => "Payment recorded; {$order->reference} is paid."], 201);
+        $message = "Payment recorded; {$order->reference} is paid.";
+        // Recorded on the order's own page (recordFor()): back to where that was opened.
+        $page = route('payment.orders.record', $order->uid);
+        $previous = url()->previous();
+        if (! str_starts_with($previous, $page)) {
+            return response()->json(['success' => true, 'message' => $message], 201);
+        }
+        parse_str((string) parse_url($previous, PHP_URL_QUERY), $query);
+        session()->flash('success', $message);
+
+        return response()->json(['success' => true, 'message' => $message, 'redirect_url' => self::localPath($query['return'] ?? null) ?? $page], 201);
+    }
+
+    /** "Record a payment" for one order, filled in: the payer paid the organisers directly and sent no details. */
+    public function recordFor(Request $request, string $uid): View|RedirectResponse
+    {
+        $order = Order::query()->with('organisation')->where('uid', $uid)->first();
+        abort_unless($order && $order->organisation && PaymentAccess::canManage($request->user(), $order), 404);
+        $return = self::localPath($request->query('return'));
+        // Nothing to record: paid already, or cancelled.
+        if (! $order->canMoveTo(Order::STATUS_PAID)) {
+            abort_unless($return !== null, 404);
+
+            return redirect($return);
+        }
+
+        return view('payment::record', [
+            'order' => $order,
+            'formId' => PaymentForms::syncMarkPaid($order->organisation),
+            'formData' => [
+                'reference' => $order->reference,
+                'kind' => PaymentMethod::KIND_UPI,
+                'amount' => (string) round((float) $order->total, 2),
+                'paid_on' => now()->toDateString(),
+            ],
+            'returnUrl' => $return,
+        ]);
+    }
+
+    /** A path on this site only (no other hosts). */
+    private static function localPath(mixed $path): ?string
+    {
+        return is_string($path) && preg_match('#^/(?![/\\\\])#', $path) ? $path : null;
     }
 
     private function scoped(Request $request): Builder

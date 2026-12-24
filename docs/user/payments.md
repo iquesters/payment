@@ -65,4 +65,4 @@ Then choose **Verify** (the order is paid, the registration or membership goes a
 
 ## Cash or UPI at the desk
 
-**Payments → Record a payment**: the order reference, Cash or UPI, the amount received (and the UTR for UPI). It is verified at once and the order is paid. If the amount is less than the total, add a note why.
+**Payments → Record a payment**: the order reference, Cash or UPI, the amount received and the day it was paid. For UPI, also the UTR and the screenshot, required or optional as in your Payment settings. It is verified at once and the order is paid. If the amount is less than the total, add a note why.

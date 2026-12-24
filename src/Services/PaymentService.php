@@ -51,15 +51,7 @@ class PaymentService
                 'status' => Payment::STATUS_SUBMITTED,
                 'submitted_by' => $userId,
             ]);
-            if ($proof) {
-                $path = $proof->store(Payment::PROOF_DIRECTORY.'/'.$payment->uid, Payment::PROOF_DISK);
-                $payment->update([
-                    'proof_path' => $path,
-                    'proof_name' => mb_substr($proof->getClientOriginalName(), 0, 255),
-                    'proof_mime' => $proof->getMimeType(),
-                    'proof_size' => $proof->getSize(),
-                ]);
-            }
+            $this->keepProof($payment, $proof);
             $this->orders->markUnderReview($order, 'Payment sent'.($utr ? " (UTR {$utr})" : ''), $userId);
 
             return $payment;
@@ -106,7 +98,7 @@ class PaymentService
     }
 
     /** An admin records cash or a UPI payment at the desk: verified at once, the order is paid. */
-    public function markPaid(Order $order, string $kind, float $amount, int $adminId, ?string $utr = null, ?string $note = null): Payment
+    public function markPaid(Order $order, string $kind, float $amount, int $adminId, ?string $utr = null, ?string $note = null, ?UploadedFile $proof = null, ?string $paidOn = null): Payment
     {
         if ($order->isPaid()) {
             throw new \DomainException('This order is already paid.');
@@ -117,7 +109,7 @@ class PaymentService
         $utr = self::normaliseUtr((string) $utr);
         $this->assertUtrFree($order->organisation_id, $utr);
 
-        $payment = DB::transaction(function () use ($order, $kind, $amount, $adminId, $utr, $note) {
+        $payment = DB::transaction(function () use ($order, $kind, $amount, $adminId, $utr, $note, $proof, $paidOn) {
             $payment = Payment::create([
                 'organisation_id' => $order->organisation_id,
                 'order_id' => $order->id,
@@ -126,13 +118,14 @@ class PaymentService
                 'amount' => round($amount, 2),
                 'currency' => $order->currency,
                 'utr' => $utr ?: null,
-                'paid_on' => now()->toDateString(),
+                'paid_on' => $paidOn ?: now()->toDateString(),
                 'status' => Payment::STATUS_VERIFIED,
                 'note' => $note,
                 'submitted_by' => $adminId,
                 'verified_by' => $adminId,
                 'verified_at' => now(),
             ]);
+            $this->keepProof($payment, $proof);
             // Pending proof sent earlier for the same order is superseded.
             Payment::query()->where('order_id', $order->id)->where('status', Payment::STATUS_SUBMITTED)
                 ->update(['status' => Payment::STATUS_REJECTED, 'reason' => 'Paid at the desk', 'verified_by' => $adminId, 'verified_at' => now()]);
@@ -145,6 +138,21 @@ class PaymentService
         PaymentNotifications::send('payment.verified', $payment);
 
         return $payment;
+    }
+
+    /** The screenshot, on the private disk. */
+    private function keepProof(Payment $payment, ?UploadedFile $proof): void
+    {
+        if (! $proof) {
+            return;
+        }
+        $path = $proof->store(Payment::PROOF_DIRECTORY.'/'.$payment->uid, Payment::PROOF_DISK);
+        $payment->update([
+            'proof_path' => $path,
+            'proof_name' => mb_substr($proof->getClientOriginalName(), 0, 255),
+            'proof_mime' => $proof->getMimeType(),
+            'proof_size' => $proof->getSize(),
+        ]);
     }
 
     /** "1234 5678 9012" → "123456789012". */

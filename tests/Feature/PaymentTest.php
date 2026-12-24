@@ -258,6 +258,63 @@ class PaymentTest extends TestCase
         $this->assertSame([PaymentMethod::KIND_CASH, Payment::STATUS_VERIFIED], [Payment::query()->sole()->kind, Payment::query()->sole()->status]);
     }
 
+    public function test_an_admin_records_a_upi_payment_as_the_organisation_asks_for_it(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $upi = $this->upi($organisation);
+        $upi->update(['utr_field' => 'required', 'proof_field' => 'required']);
+        $admin = $this->memberOf($organisation, 'admin');
+        $order = $this->makeOrder($organisation);
+        $data = ['reference' => $order->reference, 'kind' => PaymentMethod::KIND_UPI, 'amount' => $order->total];
+        $json = ['Accept' => 'application/json'];
+
+        // Required for payers: required here too. A date to come is refused.
+        $this->actingAs($admin)->postJson('/payment/payments/mark-paid', $data)->assertStatus(422)->assertJsonValidationErrors(['utr', 'proof']);
+        $this->actingAs($admin)->postJson('/payment/payments/mark-paid', $data + ['paid_on' => now()->addDays(2)->toDateString()])->assertStatus(422)->assertJsonValidationErrors('paid_on');
+        $this->assertSame(0, Payment::query()->count());
+
+        $day = now()->subDays(2)->toDateString();
+        $this->actingAs($admin)->post('/payment/payments/mark-paid', $data + ['utr' => '4123 4567 8901', 'paid_on' => $day, 'proof' => UploadedFile::fake()->image('paid.png')], $json)->assertCreated();
+        $payment = Payment::query()->sole();
+        $this->assertSame([Payment::STATUS_VERIFIED, '412345678901', 'paid.png', $day], [$payment->status, $payment->utr, $payment->proof_name, $payment->paid_on->toDateString()]);
+        Storage::disk('local')->assertExists($payment->proof_path);
+        $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
+        $this->actingAs($admin)->get('/payment/payments/'.$payment->uid.'/proof')->assertOk();
+
+        // Both optional: saved without them.
+        $upi->update(['utr_field' => 'optional', 'proof_field' => 'optional']);
+        $second = $this->makeOrder($organisation);
+        $this->actingAs($admin)->postJson('/payment/payments/mark-paid', ['reference' => $second->reference] + $data)->assertCreated();
+        $this->assertSame(Order::STATUS_PAID, $second->fresh()->status);
+    }
+
+    public function test_the_record_page_has_the_order_filled_in_and_goes_back(): void
+    {
+        $organisation = $this->makeOrganisation();
+        $this->upi($organisation)->update(['utr_field' => 'optional', 'proof_field' => 'required']);
+        $admin = $this->memberOf($organisation, 'admin');
+        $buyer = $this->memberOf($organisation);
+        $order = $this->makeOrder($organisation, $buyer);
+        $page = '/payment/orders/'.$order->uid.'/record?return='.urlencode('/events/manage/registrations/x');
+
+        // Not the buyer, nor another organisation's admin.
+        $this->actingAs($buyer)->get($page)->assertForbidden();
+        $this->actingAs($this->memberOf($this->makeOrganisation('Other'), 'admin'))->get($page)->assertNotFound();
+
+        $slug = PaymentForms::MARK_PAID.'-'.strtolower($organisation->uid);
+        $view = $this->actingAs($admin)->get($page)->assertOk()->assertSee($slug)->assertSee($order->reference);
+        $this->assertSame([$order->reference, PaymentMethod::KIND_UPI], [$view->viewData('formData')['reference'], $view->viewData('formData')['kind']]);
+        $fields = collect(json_decode(\Illuminate\Support\Facades\DB::table('form_schemas')->where('slug', $slug)->value('schema'), true)['fields'])->keyBy('id');
+        $this->assertSame([true, false, true], [$fields['reference']['readonly'], $fields['utr']['required'], $fields['proof']['required']]);
+
+        $data = ['reference' => $order->reference, 'kind' => PaymentMethod::KIND_CASH, 'amount' => $order->total];
+        $this->actingAs($admin)->from(url($page))->postJson('/payment/payments/mark-paid', $data)
+            ->assertCreated()->assertJsonPath('redirect_url', '/events/manage/registrations/x');
+        // Paid: nothing to record any more; never to another site.
+        $this->actingAs($admin)->get($page)->assertRedirect('/events/manage/registrations/x');
+        $this->actingAs($admin)->get('/payment/orders/'.$order->uid.'/record?return='.urlencode('//evil.test'))->assertNotFound();
+    }
+
     public function test_admins_only_see_their_own_organisations(): void
     {
         $ttv = $this->makeOrganisation();
