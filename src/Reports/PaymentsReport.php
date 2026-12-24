@@ -84,16 +84,10 @@ class PaymentsReport extends Report
 
     public function filters(ReportScope $scope): array
     {
-        $filters = [
+        return [
             'status' => ['label' => 'Status', 'all' => 'All statuses', 'sql' => 'payments.status', 'options' => array_map(fn ($s) => $s[0], self::STATUSES)],
             'method' => ['label' => 'How they paid', 'all' => 'All ways', 'sql' => 'payments.kind', 'options' => PaymentMethod::KIND_LABELS],
         ];
-        if (count($scope->organisationIds) > 1) {
-            $filters['organisation'] = ['label' => 'Organisation', 'all' => 'All organisations', 'sql' => 'organisations.uid',
-                'options' => DB::table('organisations')->whereIn('id', $scope->organisationIds)->orderBy('name')->pluck('name', 'uid')->all()];
-        }
-
-        return $filters;
     }
 
     public function quickFilters(): array
