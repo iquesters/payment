@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (24 Dec): the organisation is chosen only at the top
+- **The Payments and Online money reports have no Organisation filter any more**: with one organisation chosen at the top it shows that one, with *All organisations* every one, and the Organisation column says which.
+
 ### Changed (23 Dec): the organisation chosen in the header
 - **Payment settings and Money have no list of organisations any more:** they follow the one chosen at the top of the page, and ask to choose one when none is. The older addresses (`/payment/settings/{uid}`, `/payment/money/{uid}`, used in emails) choose that organisation and open the page.
 - Needs organisation 2.8.

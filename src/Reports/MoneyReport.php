@@ -67,15 +67,9 @@ class MoneyReport extends Report
 
     public function filters(ReportScope $scope): array
     {
-        $filters = [
+        return [
             'type' => ['label' => 'Type', 'all' => 'All types', 'sql' => 'payment_ledger.type', 'options' => LedgerEntry::LABELS],
         ];
-        if (count($scope->organisationIds) > 1) {
-            $filters['organisation'] = ['label' => 'Organisation', 'all' => 'All organisations', 'sql' => 'organisations.uid',
-                'options' => DB::table('organisations')->whereIn('id', $scope->organisationIds)->orderBy('name')->pluck('name', 'uid')->all()];
-        }
-
-        return $filters;
     }
 
     public function quickFilters(): array

@@ -58,6 +58,9 @@ class ReportsTest extends TestCase
         $this->assertEqualsCanonicalizing(['600.00', '40.00', '5.00'], $this->rows(new PaymentsReport, $scope)->pluck('col_amount')->all());
         $this->assertCount(3, (new PaymentsReport)->cards($scope));
         $this->assertArrayHasKey('method', (new PaymentsReport)->filters($scope));
+        foreach ([new PaymentsReport, new MoneyReport] as $r) {
+            $this->assertArrayNotHasKey('organisation', $r->filters(new ReportScope([1, 2])), 'chosen at the top of the page');
+        }
     }
 
     public function test_the_online_money_report(): void
