@@ -53,8 +53,9 @@ class PaymentAccess
     }
 
     /**
-     * Who turns online payments on or off for an organisation: its own admins only while the site
-     * takes real money. With test keys a super-admin chooses where: those payments confirm orders for nothing.
+     * Who turns online payments on for an organisation: its own admins only while the site takes
+     * real money. With test keys a super-admin chooses where: those payments confirm orders for nothing.
+     * Its own admins can always turn off what is on.
      */
     public static function maySwitchOnline(?Authenticatable $user, OnlineGateway $gateway): bool
     {

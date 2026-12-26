@@ -51,7 +51,8 @@ class PaymentSettingsController extends Controller
 
         return view('payment::settings', [
             'organisation' => $organisation,
-            'formId' => PaymentAccess::maySwitchOnline($request->user(), $gateway) ? PaymentForms::SETTINGS : PaymentForms::SETTINGS_NOT_ONLINE,
+            // On already: its own admin can always turn it off.
+            'formId' => $online?->is_active || PaymentAccess::maySwitchOnline($request->user(), $gateway) ? PaymentForms::SETTINGS : PaymentForms::SETTINGS_NOT_ONLINE,
             'formData' => [
                 'uid' => $organisation->uid,
                 'online_enabled' => (bool) $online?->is_active,
@@ -98,6 +99,8 @@ class PaymentSettingsController extends Controller
         if ($online && ! $isOnline && ! ($maySwitch && $gateway->ready())) {
             return response()->json(['success' => false, 'message' => 'Online payments aren\'t set up on this site yet.', 'errors' => ['online_enabled' => ['Online payments aren\'t set up on this site yet: ask its owner.']]], 422);
         }
+        // On already: its own admin turns it off or changes who pays the fee, when their form had it (an unticked box is sent too).
+        $maySwitch = $maySwitch || ($isOnline && array_key_exists('online_enabled', $data));
         // Spaces dropped and lower case: "98765 43210@YBL" is saved as 9876543210@ybl.
         $data['upi_id'] = UpiLink::normalise($data['upi_id'] ?? '');
         if ($data['upi_id'] !== '' && ! UpiLink::isValidId($data['upi_id'])) {

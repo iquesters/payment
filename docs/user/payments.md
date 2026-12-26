@@ -10,7 +10,7 @@
 
 The page is for the organisation chosen at the top of the screen. With *All organisations*, it asks you to choose one.
 
-- **Take payments online**: shown once the site's super-admin has turned Razorpay on with its live keys (below). People pay by UPI, card, net banking or wallet and are confirmed at once. You can keep UPI and cash on as well; the payer chooses.
+- **Take payments online**: shown once the site's super-admin has turned Razorpay on with its live keys (below), or when it is on for your organisation already: you can always turn it off. People pay by UPI, card, net banking or wallet and are confirmed at once. You can keep UPI and cash on as well; the payer chooses.
 - **Who pays the online payment fee**: you (it is taken from the money collected) or the payer (it is added to what they pay).
 - **Receipts**: the name, address and GSTIN shown on receipts. Fill in the GST rate only if your organisation charges GST: receipts then become tax invoices.
 

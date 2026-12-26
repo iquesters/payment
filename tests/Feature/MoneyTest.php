@@ -356,7 +356,7 @@ class MoneyTest extends TestCase
         $this->assertNull(PaymentMethod::onlineFor($org->id));
     }
 
-    public function test_with_test_keys_only_a_super_admin_turns_online_payments_on_or_off(): void
+    public function test_with_test_keys_only_a_super_admin_turns_online_payments_on(): void
     {
         $org = $this->makeOrganisation('Beta Club');
         $url = '/payment/settings/'.$org->uid;
@@ -374,24 +374,30 @@ class MoneyTest extends TestCase
         $this->putJson($url, ['online_enabled' => true, 'fee_bearer' => 'payer'])->assertOk();
         $this->assertSame([$this->club->id, $org->id], PaymentMethod::query()->where('kind', PaymentMethod::KIND_RAZORPAY)->where('is_active', true)->orderBy('id')->pluck('organisation_id')->all());
 
-        // Its admin saves the other settings: online payments stay as they were, also when sent.
+        // Its admin saves a page opened before that, without the field: online payments stay as they were.
         $this->actingAs($admin)->putJson($url, ['upi_enabled' => true, 'upi_id' => 'club@okaxis', 'payee_name' => 'Beta Club'])->assertOk();
-        $this->putJson($url, ['online_enabled' => true, 'fee_bearer' => 'organiser', 'cash_enabled' => true])->assertOk();
         $method = PaymentMethod::onlineFor($org->id);
         $this->assertSame(['payer', $owner->id], [$method->setting('fee_bearer'), (int) $method->updated_by]);
-
-        // Real keys: its admin turns it off and on again.
-        $this->paymentConf(['razorpay_key_id' => 'rzp_live_ABC123']);
+        // Now they see it: they can change who pays the fee, and turn it off, but not on again.
         $this->followingRedirects()->get($url)->assertOk()->assertViewHas('formId', PaymentForms::SETTINGS);
+        $this->putJson($url, ['online_enabled' => true, 'fee_bearer' => 'organiser'])->assertOk();
+        $this->assertSame('organiser', PaymentMethod::onlineFor($org->id)->setting('fee_bearer'));
         $this->putJson($url, ['online_enabled' => false])->assertOk();
         $this->assertNull(PaymentMethod::onlineFor($org->id));
-        $this->putJson($url, ['online_enabled' => true])->assertOk();
+        $this->followingRedirects()->get($url)->assertOk()->assertViewHas('formId', PaymentForms::SETTINGS_NOT_ONLINE);
+        $this->putJson($url, ['online_enabled' => true])->assertStatus(422);
+        $this->assertNull(PaymentMethod::onlineFor($org->id));
 
-        // Razorpay off: not shown to them, and it stays on for when it is back.
+        // Real keys: its admin turns it on and off.
+        $this->paymentConf(['razorpay_key_id' => 'rzp_live_ABC123']);
+        $this->followingRedirects()->get($url)->assertOk()->assertViewHas('formId', PaymentForms::SETTINGS);
+        $this->putJson($url, ['online_enabled' => true])->assertOk();
+        $this->putJson($url, ['online_enabled' => false])->assertOk();
+        $this->assertNull(PaymentMethod::onlineFor($org->id));
+
+        // Razorpay off: not shown to them.
         $this->paymentConf(['razorpay_enabled' => false]);
         $this->followingRedirects()->get($url)->assertOk()->assertViewHas('formId', PaymentForms::SETTINGS_NOT_ONLINE);
-        $this->putJson($url, ['cash_enabled' => true])->assertOk();
-        $this->assertNotNull(PaymentMethod::onlineFor($org->id));
     }
 
     public function test_the_settings_form_without_online_payments_is_the_same_otherwise(): void

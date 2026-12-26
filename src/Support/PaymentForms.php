@@ -30,7 +30,7 @@ class PaymentForms
 
     public const SETTINGS = 'payment-settings';
 
-    /** The same without online payments, for who may not switch them (PaymentAccess::maySwitchOnline). Built when opened. */
+    /** The same without online payments, for who can't turn them on (PaymentAccess::maySwitchOnline). Built when opened. */
     public const SETTINGS_NOT_ONLINE = 'payment-settings-not-online';
 
     /** Super-admins: online payments (Razorpay) for the whole site. */
