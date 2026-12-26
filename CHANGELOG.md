@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (26 Dec): who turns online payments on
+- **With Razorpay's test keys only a super-admin turns online payments on for an organisation.** Its own admins don't see that part of *Payment settings* until Razorpay is on with live keys; where it is on already they do, and can turn it off. With live keys nothing changes.
+
 ### Added (24 Dec): record a payment someone made directly to the organisers
 - **Record a payment for one order, filled in** (`/payment/orders/{uid}/record`, opened from an event registration): the order can't be changed, the admin adds what they were sent. The order is paid at once.
 - **Record a payment takes the screenshot and the day it was paid.** For UPI, the UTR and the screenshot are required, optional or not asked as in the organisation's Payment settings, the same as for payers. Run the module's seeder after the update.
