@@ -18,6 +18,7 @@ use Iquesters\Payment\Support\Hold;
 use Iquesters\Payment\Support\PaymentForms;
 use Iquesters\Payment\Tests\Concerns\UsesRazorpay;
 use Iquesters\Payment\Tests\TestCase;
+use Iquesters\UserInterface\Support\LiveForms;
 
 /** An organisation's online money: its balance, where it is sent, withdrawals, and the site's Razorpay settings. */
 class MoneyTest extends TestCase
@@ -353,6 +354,53 @@ class MoneyTest extends TestCase
         $this->paymentConf(['razorpay_enabled' => false]);
         $this->putJson($url, ['online_enabled' => true])->assertStatus(422)->assertJsonValidationErrors('online_enabled');
         $this->assertNull(PaymentMethod::onlineFor($org->id));
+    }
+
+    public function test_with_test_keys_only_a_super_admin_turns_online_payments_on_or_off(): void
+    {
+        $org = $this->makeOrganisation('Beta Club');
+        $url = '/payment/settings/'.$org->uid;
+        $admin = $this->memberOf($org, 'admin');
+        $owner = $this->makeUser('super-admin');
+        $this->paymentConf(['razorpay_key_id' => 'rzp_test_ABC123']);
+
+        // Its own admin has no such field, and sending it anyway is refused; nothing else is saved then.
+        $this->actingAs($admin)->followingRedirects()->get($url)->assertOk()->assertViewHas('formId', PaymentForms::SETTINGS_NOT_ONLINE);
+        $this->putJson($url, ['online_enabled' => true, 'cash_enabled' => true])->assertStatus(422)->assertJsonValidationErrors('online_enabled');
+        $this->assertSame(0, PaymentMethod::query()->where('organisation_id', $org->id)->count());
+
+        // A super-admin turns it on, for this organisation only (Alpha Club had it).
+        $this->actingAs($owner)->followingRedirects()->get($url)->assertOk()->assertViewHas('formId', PaymentForms::SETTINGS);
+        $this->putJson($url, ['online_enabled' => true, 'fee_bearer' => 'payer'])->assertOk();
+        $this->assertSame([$this->club->id, $org->id], PaymentMethod::query()->where('kind', PaymentMethod::KIND_RAZORPAY)->where('is_active', true)->orderBy('id')->pluck('organisation_id')->all());
+
+        // Its admin saves the other settings: online payments stay as they were, also when sent.
+        $this->actingAs($admin)->putJson($url, ['upi_enabled' => true, 'upi_id' => 'club@okaxis', 'payee_name' => 'Beta Club'])->assertOk();
+        $this->putJson($url, ['online_enabled' => true, 'fee_bearer' => 'organiser', 'cash_enabled' => true])->assertOk();
+        $method = PaymentMethod::onlineFor($org->id);
+        $this->assertSame(['payer', $owner->id], [$method->setting('fee_bearer'), (int) $method->updated_by]);
+
+        // Real keys: its admin turns it off and on again.
+        $this->paymentConf(['razorpay_key_id' => 'rzp_live_ABC123']);
+        $this->followingRedirects()->get($url)->assertOk()->assertViewHas('formId', PaymentForms::SETTINGS);
+        $this->putJson($url, ['online_enabled' => false])->assertOk();
+        $this->assertNull(PaymentMethod::onlineFor($org->id));
+        $this->putJson($url, ['online_enabled' => true])->assertOk();
+
+        // Razorpay off: not shown to them, and it stays on for when it is back.
+        $this->paymentConf(['razorpay_enabled' => false]);
+        $this->followingRedirects()->get($url)->assertOk()->assertViewHas('formId', PaymentForms::SETTINGS_NOT_ONLINE);
+        $this->putJson($url, ['cash_enabled' => true])->assertOk();
+        $this->assertNotNull(PaymentMethod::onlineFor($org->id));
+    }
+
+    public function test_the_settings_form_without_online_payments_is_the_same_otherwise(): void
+    {
+        $ids = fn (object|array $form) => array_column(json_decode(json_encode($form), true)['fields'], 'id');
+        $without = LiveForms::find(PaymentForms::SETTINGS_NOT_ONLINE);
+        $this->assertSame(['online', 'online_enabled', 'fee_bearer'], array_values(array_diff($ids(PaymentForms::settings()), $ids($without))));
+        $this->assertSame('/payment/settings/{uid}', $without->endpoint);
+        $this->assertNull(LiveForms::find(PaymentForms::SETTINGS.'-other'));
     }
 
     public function test_the_page_follows_the_organisation_chosen_in_the_header(): void

@@ -10,7 +10,7 @@
 
 The page is for the organisation chosen at the top of the screen. With *All organisations*, it asks you to choose one.
 
-- **Take payments online**: shown once the site's super-admin has turned Razorpay on (below). People pay by UPI, card, net banking or wallet and are confirmed at once. You can keep UPI and cash on as well; the payer chooses.
+- **Take payments online**: shown once the site's super-admin has turned Razorpay on with its live keys (below). People pay by UPI, card, net banking or wallet and are confirmed at once. You can keep UPI and cash on as well; the payer chooses.
 - **Who pays the online payment fee**: you (it is taken from the money collected) or the payer (it is added to what they pay).
 - **Receipts**: the name, address and GSTIN shown on receipts. Fill in the GST rate only if your organisation charges GST: receipts then become tax invoices.
 
@@ -45,7 +45,7 @@ Every paid order has a numbered receipt, on the pay page and in My payments. Num
 
 **Online payments**:
 
-1. Put in the **Key ID** and **Key secret** (Razorpay dashboard → Account & Settings → API keys). Start with the test keys (`rzp_test_…`): the payment page then says *Test mode*.
+1. Put in the **Key ID** and **Key secret** (Razorpay dashboard → Account & Settings → API keys). Start with the test keys (`rzp_test_…`): the payment page then says *Test mode*, and only a super-admin can turn **Take payments online** on for an organisation (choose it at the top, then *Payment settings*). Those payments confirm orders without real money, so turn it off there again before you enter the live keys.
 2. In the Razorpay dashboard → Webhooks, add `https://<this site>/payment/webhooks/razorpay` with a secret of your choice and the events **payment.captured**, **order.paid**, **payment.failed** and **refund.processed**. Put the same secret in **Webhook secret**.
 3. Set the fees and who pays them, how long money is held and the smallest withdrawal.
 4. Tick **Razorpay on**. Untick it to stop all online payments at once; manual UPI and cash go on as they are.

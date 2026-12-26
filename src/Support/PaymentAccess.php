@@ -5,6 +5,7 @@ namespace Iquesters\Payment\Support;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Organisation\Support\OrganisationAccess;
+use Iquesters\Payment\Gateway\OnlineGateway;
 
 /**
  * Who verifies payments and records cash: super-admins and the organisation's
@@ -49,6 +50,15 @@ class PaymentAccess
     public static function organisationIds(?Authenticatable $user): array
     {
         return OrganisationAccess::adminOrganisationIds($user);
+    }
+
+    /**
+     * Who turns online payments on or off for an organisation: its own admins only while the site
+     * takes real money. With test keys a super-admin chooses where: those payments confirm orders for nothing.
+     */
+    public static function maySwitchOnline(?Authenticatable $user, OnlineGateway $gateway): bool
+    {
+        return OrganisationAccess::isPlatformAdmin($user) || ($gateway->ready() && ! $gateway->isTest());
     }
 
     /** The buyer of the order (or someone who manages it). */

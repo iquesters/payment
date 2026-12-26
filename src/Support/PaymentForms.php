@@ -14,6 +14,7 @@ use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Models\PayoutAccount;
 use Iquesters\Payment\Services\FeeCalculator;
+use Iquesters\UserInterface\Support\LiveForms;
 
 /** The payment module's form schemas (payment:seed rebuilds them). */
 class PaymentForms
@@ -29,6 +30,9 @@ class PaymentForms
 
     public const SETTINGS = 'payment-settings';
 
+    /** The same without online payments, for who may not switch them (PaymentAccess::maySwitchOnline). Built when opened. */
+    public const SETTINGS_NOT_ONLINE = 'payment-settings-not-online';
+
     /** Super-admins: online payments (Razorpay) for the whole site. */
     public const ONLINE = 'payment-online';
 
@@ -41,6 +45,12 @@ class PaymentForms
 
     /** Super-admins: a withdrawal sent or refused ({uid} = the withdrawal). */
     public const WITHDRAWAL_DECISION = 'payment-withdrawal-decision';
+
+    /** The service provider: tell user-interface how the form that isn't saved is built. */
+    public static function registerLive(): void
+    {
+        LiveForms::register(self::SETTINGS.'-', fn (string $which): ?array => self::SETTINGS.'-'.$which === self::SETTINGS_NOT_ONLINE ? self::settingsNotOnline() : null);
+    }
 
     public static function syncAll(): void
     {
@@ -297,6 +307,14 @@ class PaymentForms
                 ['id' => 'receipt_sac', 'label' => 'SAC code', 'type' => 'text', 'maxLength' => 12],
             ],
         ];
+    }
+
+    private static function settingsNotOnline(): array
+    {
+        $schema = self::settings();
+        $schema['fields'] = array_values(array_filter($schema['fields'], fn (array $field) => ! in_array($field['id'], ['online', 'online_enabled', 'fee_bearer'], true)));
+
+        return $schema;
     }
 
     /** Super-admins: the site's Razorpay account, the fees and the withdrawals. Secrets are never sent to the browser. */
