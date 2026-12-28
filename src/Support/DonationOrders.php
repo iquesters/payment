@@ -9,8 +9,11 @@ use Iquesters\Commerce\Models\Product;
 use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Commerce\Support\OrderException;
 use Iquesters\Foundation\Rules\MobileNumber;
+use Iquesters\Foundation\Support\Hook;
 use Iquesters\Foundation\Support\MasterList;
 use Iquesters\Foundation\Support\PersonGender;
+use Iquesters\Foundation\Support\PersonName;
+use Iquesters\Foundation\Support\PersonPhone;
 use Iquesters\Foundation\Support\Phone;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Organisation\Models\Organisation;
@@ -33,13 +36,13 @@ class DonationOrders
         // The order's mobile when changing it; else theirs only when verified or saved by them in Settings.
         [$code, $number] = $order?->buyer_phone
             ? Phone::split($order->buyer_phone)
-            : (\Iquesters\Foundation\Support\PersonPhone::real($user) ?? [Phone::defaultCode(), '']);
+            : (PersonPhone::real($user) ?? [Phone::defaultCode(), '']);
         $preset = $order ? Donations::key((float) $order->total) : $preset;
         $suggested = in_array($preset, Donations::choices($product), true);
 
         return array_filter([
             // The order's name when changing it; else their name only when it's a real one (not guessed at sign-up).
-            'name' => $order?->buyer_name ?? \Iquesters\Foundation\Support\PersonName::real($user) ?? '',
+            'name' => $order?->buyer_name ?? PersonName::real($user) ?? '',
             'email' => $user->email ?? '',
             'phone_code' => $code,
             'phone' => $number,
@@ -125,7 +128,7 @@ class DonationOrders
         if ($changing) {
             $order = $this->orders->change($changing, [$item], ['by' => (int) $user->getAuthIdentifier(), 'note' => 'Donation changed by the donor.']);
             $order->forceFill(['buyer_name' => trim($data['name']), 'buyer_phone' => $phone])->save();
-            PaymentNotifications::donationMade($order, true);
+            Hook::fire('payment.donation.placed', $order, ['changed' => true]);
             static::logInfo('Donation changed', ['organisation' => $organisation->uid, 'order' => $order->uid, 'amount' => $amount]);
 
             return ['order' => $order, 'message' => 'Saved: your donation is now '.$product->formatAmount($amount).'.'];
@@ -145,7 +148,7 @@ class DonationOrders
         ]);
         PersonGender::saveFrom($user, $data);
         // The amount and the pay link by email (like a registration's "please pay").
-        PaymentNotifications::donationMade($order);
+        Hook::fire('payment.donation.placed', $order, ['changed' => false]);
         static::logInfo('Donation order made', ['organisation' => $organisation->uid, 'order' => $order->uid, 'amount' => $amount]);
 
         return ['order' => $order, 'message' => 'Thank you! Now pay '.$product->formatAmount($amount).' by UPI.'];

@@ -2,10 +2,10 @@
 
 namespace Iquesters\Payment\Services;
 
-use Iquesters\Payment\Support\PaymentActivity;
 use Illuminate\Support\Facades\DB;
 use Iquesters\Commerce\Services\OrderService;
 use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\Support\Hook;
 use Iquesters\Foundation\Support\LocalTime;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Organisation\Models\Organisation;
@@ -14,7 +14,7 @@ use Iquesters\Payment\Models\LedgerEntry;
 use Iquesters\Payment\Models\PayoutAccount;
 use Iquesters\Payment\Models\Withdrawal;
 use Iquesters\Payment\Support\Money;
-use Iquesters\Payment\Support\PaymentNotifications;
+use Iquesters\Payment\Support\PaymentActivity;
 
 /**
  * An organisation takes out its online money: it asks, the amount is set aside
@@ -69,7 +69,7 @@ class Withdrawals
         });
         static::logInfo('Withdrawal asked', ['withdrawal' => $withdrawal->uid, 'amount' => (string) $withdrawal->amount, 'by' => $userId]);
         PaymentActivity::withdrawal('asked', $withdrawal, $userId);
-        PaymentNotifications::withdrawalAsked($withdrawal);
+        Hook::fire('payment.withdrawal.asked', $withdrawal);
 
         return $withdrawal;
     }
@@ -99,7 +99,7 @@ class Withdrawals
             'transfer_reference' => mb_substr(trim($reference), 0, 64),
             'transferred_on' => $on ?: now()->toDateString(),
         ]);
-        PaymentNotifications::withdrawalHandled($withdrawal);
+        Hook::fire('payment.withdrawal.paid', $withdrawal);
 
         return $withdrawal;
     }
@@ -108,7 +108,7 @@ class Withdrawals
     public function reject(Withdrawal $withdrawal, int $adminId, string $reason): Withdrawal
     {
         $withdrawal = $this->close($withdrawal, Withdrawal::STATUS_REJECTED, $adminId, ['reason' => $reason]);
-        PaymentNotifications::withdrawalHandled($withdrawal);
+        Hook::fire('payment.withdrawal.rejected', $withdrawal);
 
         return $withdrawal;
     }

@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (28 Dec): messages through hooks
+- **Payment says what happened with foundation's `Hook` and declares its 8 messages with `Messages`**, instead of calling `iquesters/notifications` itself. People get the same messages as before.
+- **Email is marked *Recommended* too** in *Notification settings*, for all of them but *Payment details received*.
+- `PaymentNotifications::available()`, `send()`, `donationMade()`, `payoutAccountChanged()`, `withdrawalAsked()` and `withdrawalHandled()` are gone: the hooks do it.
+- Needs foundation 2.9; with `iquesters/notifications`, 1.5.
+
+### Fixed (28 Dec): an old page of *Payment settings*
+- **A page opened with test keys and saved once the live keys are in** leaves online payments as they are; before, it turned them off.
+
 ### Changed (26 Dec): who turns online payments on
 - **With Razorpay's test keys only a super-admin turns online payments on for an organisation.** Its own admins don't see that part of *Payment settings* until Razorpay is on with live keys; where it is on already they do, and can turn it off. With live keys nothing changes.
 
