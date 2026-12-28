@@ -391,7 +391,10 @@ class MoneyTest extends TestCase
         // Real keys: its admin turns it on and off.
         $this->paymentConf(['razorpay_key_id' => 'rzp_live_ABC123']);
         $this->followingRedirects()->get($url)->assertOk()->assertViewHas('formId', PaymentForms::SETTINGS);
-        $this->putJson($url, ['online_enabled' => true])->assertOk();
+        $this->putJson($url, ['online_enabled' => true, 'fee_bearer' => 'payer'])->assertOk();
+        // A page opened with the test keys, saved now: it had no such field, so nothing changes.
+        $this->putJson($url, ['cash_enabled' => true])->assertOk();
+        $this->assertSame('payer', PaymentMethod::onlineFor($org->id)?->setting('fee_bearer'));
         $this->putJson($url, ['online_enabled' => false])->assertOk();
         $this->assertNull(PaymentMethod::onlineFor($org->id));
 
