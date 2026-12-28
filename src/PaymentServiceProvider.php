@@ -25,6 +25,7 @@ use Iquesters\Payment\Services\MoneyHolds;
 use Iquesters\Payment\Support\AccountData;
 use Iquesters\Payment\Support\Donations;
 use Iquesters\Payment\Support\OrderChangeLinks;
+use Iquesters\Payment\Support\PaymentForms;
 use Iquesters\Payment\Support\PaymentNotifications;
 
 class PaymentServiceProvider extends BaseServiceProvider
@@ -59,6 +60,9 @@ class PaymentServiceProvider extends BaseServiceProvider
 
         // Its actions in the activity log, in words.
         ActivityLog::actions('payment', PaymentActivity::ACTIONS);
+
+        // The payment settings form without online payments: built when opened.
+        PaymentForms::registerLive();
 
         // Its messages (payment details received, confirmed, not accepted), when notifications is installed.
         PaymentNotifications::register();
