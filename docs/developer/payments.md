@@ -75,6 +75,20 @@ Saving different payout details (`PayoutAccount::matches()` compares them) sets 
 
 `PaymentService`: `submitProof(Order, ?userId, utr, ?UploadedFile, ?paidOn)`, `verify(Payment, adminId, ?note)`, `reject(Payment, reason, adminId)`, `markPaid(Order, kind, amount, adminId, ?utr, ?note, ?UploadedFile, ?paidOn)`. Each throws `DomainException` with a message for the user when the order or payment can't move.
 
+## Messages (`Support\PaymentNotifications`)
+
+Each is declared once with foundation's `Support\Messages` and sent when its hook is fired (`Support\Hook`). `iquesters/notifications` sends them; without it nothing is sent.
+
+| Hook (subject; data) | Message | To |
+|---|---|---|
+| `payment.submitted` (payment) | `payment.under_review` | The buyer |
+| `payment.verified` (payment) | `payment.verified`; for a donation `payment.donation_received` | The buyer |
+| `payment.rejected` (payment) | `payment.rejected` | The buyer |
+| `payment.donation.placed` (order; `changed`) | `payment.donation_due` | The donor |
+| `payment.payout_account.changed` (payout account; `organisation`, `by`) | `payment.payout_changed` | Every admin of the organisation, and who changed it |
+| `payment.withdrawal.asked` (withdrawal) | `payment.withdrawal_asked` | The super-admins |
+| `payment.withdrawal.paid`, `payment.withdrawal.rejected` (withdrawal) | `payment.withdrawal_handled` | Who asked for it |
+
 ## Settings (`PaymentConf`, DB conf)
 
 | Key | Default | Meaning |

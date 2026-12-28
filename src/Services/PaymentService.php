@@ -2,15 +2,15 @@
 
 namespace Iquesters\Payment\Services;
 
-use Iquesters\Payment\Support\PaymentActivity;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Commerce\Services\OrderService;
+use Iquesters\Foundation\Support\Hook;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
-use Iquesters\Payment\Support\PaymentNotifications;
+use Iquesters\Payment\Support\PaymentActivity;
 
 /**
  * Payments of commerce orders: the buyer sends proof (UTR and screenshot) →
@@ -58,7 +58,7 @@ class PaymentService
         });
         static::logInfo('Payment proof sent', ['order' => $order->reference, 'payment' => $payment->uid]);
         PaymentActivity::payment('payment_sent', $payment, $userId);
-        PaymentNotifications::send('payment.under_review', $payment);
+        Hook::fire('payment.submitted', $payment);
 
         return $payment->fresh();
     }
@@ -75,7 +75,7 @@ class PaymentService
         });
         static::logInfo('Payment verified', ['payment' => $payment->uid, 'by' => $adminId]);
         PaymentActivity::payment('payment_verified', $payment, $adminId);
-        PaymentNotifications::send('payment.verified', $payment);
+        Hook::fire('payment.verified', $payment);
 
         return $payment->fresh();
     }
@@ -92,7 +92,7 @@ class PaymentService
         });
         static::logInfo('Payment rejected', ['payment' => $payment->uid, 'by' => $adminId]);
         PaymentActivity::payment('payment_rejected', $payment, $adminId);
-        PaymentNotifications::send('payment.rejected', $payment->fresh());
+        Hook::fire('payment.rejected', $payment->fresh());
 
         return $payment->fresh();
     }
@@ -135,7 +135,7 @@ class PaymentService
         });
         static::logInfo('Payment recorded by an admin', ['order' => $order->reference, 'kind' => $kind, 'by' => $adminId]);
         PaymentActivity::payment('payment_recorded', $payment, $adminId);
-        PaymentNotifications::send('payment.verified', $payment);
+        Hook::fire('payment.verified', $payment);
 
         return $payment;
     }

@@ -2,15 +2,15 @@
 
 namespace Iquesters\Payment\Services;
 
-use Iquesters\Foundation\Activity\ActivityLog;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
+use Iquesters\Foundation\Activity\ActivityLog;
 use Iquesters\Foundation\Support\ConfProvider;
+use Iquesters\Foundation\Support\Hook;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Organisation\Models\Organisation;
 use Iquesters\Payment\Enums\Module;
 use Iquesters\Payment\Models\PayoutAccount;
-use Iquesters\Payment\Support\PaymentNotifications;
 
 /**
  * Where an organisation's money is sent. Changing it pauses withdrawals for a
@@ -50,7 +50,7 @@ class PayoutAccounts
             // Who changed it matters; the numbers don't belong in a log.
             static::logInfo('Payout account changed', ['organisation' => $organisation->uid, 'by' => (int) $by->getAuthIdentifier(), 'paused_until' => $account->paused_until?->toIso8601String()]);
             ActivityLog::record('payment.payout_account_changed', $account, ['kind' => $kind, 'paused_until' => $account->paused_until], (int) $organisation->id, (int) $by->getAuthIdentifier());
-            PaymentNotifications::payoutAccountChanged($organisation, $account, $by);
+            Hook::fire('payment.payout_account.changed', $account, ['organisation' => $organisation, 'by' => $by]);
         }
 
         return $account;

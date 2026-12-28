@@ -2,11 +2,11 @@
 
 namespace Iquesters\Payment\Services;
 
-use Iquesters\Payment\Support\PaymentActivity;
-use Iquesters\Foundation\Activity\ActivityLog;
 use Illuminate\Support\Facades\DB;
 use Iquesters\Commerce\Models\Order;
 use Iquesters\Commerce\Services\OrderService;
+use Iquesters\Foundation\Activity\ActivityLog;
+use Iquesters\Foundation\Support\Hook;
 use Iquesters\Foundation\System\Traits\Loggable;
 use Iquesters\Payment\Gateway\GatewayException;
 use Iquesters\Payment\Gateway\GatewayPayment;
@@ -17,7 +17,7 @@ use Iquesters\Payment\Models\GatewayOrder;
 use Iquesters\Payment\Models\LedgerEntry;
 use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
-use Iquesters\Payment\Support\PaymentNotifications;
+use Iquesters\Payment\Support\PaymentActivity;
 
 /**
  * Paying an order online, on the operator's own gateway account: start() makes
@@ -169,7 +169,7 @@ class OnlinePayments
         if ($recorded) {
             static::logInfo('Order paid online', ['gateway_order' => $gatewayOrder->uid, 'payment' => $recorded->uid]);
             PaymentActivity::payment('paid_online', $recorded, $gatewayOrder->created_by === null ? null : (int) $gatewayOrder->created_by);
-            PaymentNotifications::send('payment.verified', $recorded);
+            Hook::fire('payment.verified', $recorded);
         }
 
         return $gatewayOrder->fresh();
