@@ -234,10 +234,20 @@ class PaymentTest extends TestCase
 
         // The list's row cards: waiting first, a coloured badge; the resend marked, the rejected one with its reason.
         $rows = collect($this->actingAs($admin)->getJson('/payment/payments/data')->assertOk()->json('response_schema.data'));
-        $this->assertSame([['warning', '2nd attempt', null], ['danger', null, 'Not in the statement yet']], $rows->map(fn ($r) => [$r['status_tone'], $r['attempt_label'], $r['reason']])->all());
+        $this->assertSame([['waiting', '2nd attempt', null], ['cancel', null, 'Not in the statement yet']], $rows->map(fn ($r) => [$r['status_tone'], $r['attempt_label'], $r['reason']])->all());
         // The new one's panel lists the earlier, rejected payment.
         $this->actingAs($admin)->get('/payment/payments/'.$rows[0]['uid'].'/summary')->assertOk()
             ->assertSee('Other payments for TTV-MEET-0001')->assertSee('Rejected: Not in the statement yet');
+
+        // The component payment.details: who sent it, the order's items, the rejected one before it.
+        $record = $this->actingAs($admin)->getJson('/payment/payments/data/'.$rows[0]['uid'])->assertOk()->json('response_schema.data');
+        $this->assertSame([$buyer->name, null, null], [$record['sent_by_label'], $record['checked_by_label'], $record['checked_at_label']]);
+        $this->assertNotEmpty($record['items']);
+        $this->assertNotSame($record['kind'], $record['method_label'], 'the same word twice');
+        $this->assertSame([['Rejected', 'cancel', 'Not in the statement yet']], array_map(fn ($o) => [$o['status_label'], $o['status_tone'], $o['reason']], $record['others']));
+        $rejected = $this->getJson('/payment/payments/data/'.$rows[1]['uid'])->assertOk()->json('response_schema.data');
+        $this->assertSame(['danger', $admin->name], [$rejected['payment_colour'], $rejected['checked_by_label']]);
+        $this->assertNotNull($rejected['checked_at_label']);
     }
 
     public function test_an_admin_records_cash_by_reference(): void

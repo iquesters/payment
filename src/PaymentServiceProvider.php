@@ -97,7 +97,9 @@ class PaymentServiceProvider extends BaseServiceProvider
         // iquesters/user-interface, which renders them.
         $registry = 'Iquesters\UserInterface\Support\RecordComponents';
         if (class_exists($registry)) {
-            $this->app->make($registry)->register('payment.summary', 'payment::records.payment.summary', 'summary', 'Payment (order, status badge, amount, UTR)');
+            $components = $this->app->make($registry);
+            $components->register('payment.summary', 'payment::records.payment.summary', 'summary', 'Payment (order, status badge, amount, UTR)');
+            $components->register('payment.details', 'payment::records.payment.details', 'details', 'Payment with its proof, who paid and the order');
         }
     }
 }

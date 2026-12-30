@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (30 Dec): payments are easier to read
+- **The Payments list** has the same rows as every other list (record component `payment.summary`), with user-interface's status badge.
+- **An opened payment** is the record component `payment.details`: expected and sent as coloured tiles (red when they differ), the payment with its UTR, who sent it, who checked it and when, the screenshot, what an online payment cost, the buyer, the order's items, members and earlier payments, and the receipt. *Verify or reject* stays below it.
+- `/payment/payments/data/{uid}` has also what `Support\PaymentDetails` gives; `status_tone` is a variant of the badge (`waiting`, `approved`, `cancel`). `/payment/payments/{uid}/summary` stays for a list that names it. Which attempt a payment is, is counted in one query for the page.
+- Needs user-interface 2.16. Run the module's seeder: a list made earlier gets its components, what an admin set stays.
+
 ### Changed (28 Dec): messages through hooks
 - **Payment says what happened with foundation's `Hook` and declares its 8 messages with `Messages`**, instead of calling `iquesters/notifications` itself. People get the same messages as before.
 - **Email is marked *Recommended* too** in *Notification settings*, for all of them but *Payment details received*.
