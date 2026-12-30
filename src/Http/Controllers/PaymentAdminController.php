@@ -20,6 +20,7 @@ use Iquesters\Payment\Models\Payment;
 use Iquesters\Payment\Models\PaymentMethod;
 use Iquesters\Payment\Services\PaymentService;
 use Iquesters\Payment\Support\PaymentAccess;
+use Iquesters\Payment\Support\PaymentDetails;
 use Iquesters\Payment\Support\PaymentForms;
 use Iquesters\Payment\Support\ProofFields;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -31,13 +32,6 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class PaymentAdminController extends Controller
 {
-    /** Badge colours by status (Bootstrap text-bg-*). */
-    private const TONES = [
-        Payment::STATUS_SUBMITTED => 'warning',
-        Payment::STATUS_VERIFIED => 'success',
-        Payment::STATUS_REJECTED => 'danger',
-    ];
-
     public function __construct(private PaymentService $payments) {}
 
     private static function ordinal(int $n): string
@@ -87,17 +81,22 @@ class PaymentAdminController extends Controller
             // Payments waiting for a decision first.
             $query->orderByRaw('case when payments.status = ? then 0 else 1 end', [Payment::STATUS_SUBMITTED]);
         }
-        $rows = $query->latest('payments.id')->skip($offset)->take($length)->get()->map(fn (Payment $p) => $this->row($p))->all();
+        $payments = $query->latest('payments.id')->skip($offset)->take($length)->get();
+        // Every payment of these orders, read once: which attempt each one is.
+        $sent = Payment::query()->whereIn('order_id', $payments->pluck('order_id')->filter()->unique())->get(['id', 'order_id'])->groupBy('order_id');
+        $rows = $payments->map(fn (Payment $p) => $this->row($p, ($sent[$p->order_id] ?? collect())->where('id', '<=', $p->id)->count()))->all();
 
         return ApiResponse::success($rows, 'OK', 200, ['pagination' => ['total' => $total, 'offset' => $offset, 'length' => $length]]);
     }
 
     public function record(Request $request, string $uid): JsonResponse
     {
-        return ApiResponse::success($this->row($this->find($request, $uid)));
+        $payment = $this->find($request, $uid);
+
+        return ApiResponse::success($this->row($payment) + PaymentDetails::of($payment));
     }
 
-    /** Record section: expected vs paid, UTR, the screenshot, the order. */
+    /** Expected vs paid, UTR, the screenshot, the order: for a list that still names this address (now the component payment.details). */
     public function summary(Request $request, string $uid): View
     {
         $payment = $this->find($request, $uid)->load(['order.lines', 'method', 'gatewayOrder']);
@@ -276,12 +275,13 @@ class PaymentAdminController extends Controller
         return $payment;
     }
 
-    private function row(Payment $payment): array
+    /** @param int|null $attempt the how-many-th payment sent for its order; left out: counted here */
+    private function row(Payment $payment, ?int $attempt = null): array
     {
         $order = $payment->order;
         $mismatch = $order && round((float) $payment->amount, 2) !== round((float) $order->total, 2);
         // The how-many-th payment sent for this order (a resend after a rejection is the 2nd).
-        $attempt = $order ? Payment::query()->where('order_id', $order->id)->where('id', '<=', $payment->id)->count() : 1;
+        $attempt ??= $order ? Payment::query()->where('order_id', $order->id)->where('id', '<=', $payment->id)->count() : 1;
 
         return [
             'uid' => $payment->uid,
@@ -298,7 +298,7 @@ class PaymentAdminController extends Controller
             'submitted_at' => (\Iquesters\Foundation\Support\LocalTime::show($payment->created_at, 'datetime') ?: null),
             'is_open' => $payment->status === Payment::STATUS_SUBMITTED ? '1' : '0',
             // For the row card: a coloured badge, the reason of a rejection, a later attempt.
-            'status_tone' => self::TONES[$payment->status] ?? 'secondary',
+            'status_tone' => PaymentDetails::TONES[$payment->status] ?? 'unknown',
             'reason' => $payment->status === Payment::STATUS_REJECTED ? $payment->reason : null,
             'attempt_label' => $attempt > 1 ? self::ordinal($attempt).' attempt' : null,
             'mismatch_label' => $mismatch ? 'The amount differs from the order total' : null,

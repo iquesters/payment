@@ -61,7 +61,7 @@ To refund an online payment, refund it in the Razorpay dashboard. The amount is 
 - the **amount** (shown in red if it differs from the order total),
 - the **UTR**, and the **reference** in the payment note.
 
-Then choose **Verify** (the order is paid, the registration or membership goes ahead) or **Reject** with a reason. The payer sees the reason on their pay page and can send the details again.
+The opened payment shows everything about it: expected and sent (red when they differ), the UTR, who sent and who checked it, the screenshot, the buyer, the items and earlier payments for the same order. Then choose **Verify** (the order is paid, the registration or membership goes ahead) or **Reject** with a reason. The payer sees the reason on their pay page and can send the details again.
 
 ## Cash or UPI at the desk
 
